@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -75,7 +76,14 @@ def assemble():
                     check(any(f.endswith(f"/{abi}/libluma.so") for f in files), f"Missing {abi}")
                 check(("classes.dex" if path.suffix == ".apk" else "ets/modules.abc") in files,
                       f"Missing application code in {path}")
-            if not any(path.name.endswith(f"-{d}.zip") for d in desktops):
+            if any(path.name.endswith(f"-{d}.zip") for d in desktops):
+                # CRC checks alone miss paths used as both files and directories.
+                with tempfile.TemporaryDirectory() as tmp:
+                    archive.extractall(tmp)
+                    ext = ".exe" if "windows" in path.name else ""
+                    for binary in ["gallery" + ext, "player" + ext, "credits/SOURCES.md"]:
+                        check((Path(tmp) / name / binary).is_file(), f"Missing {binary}")
+            else:
                 check(any(f.endswith("/OFL.txt") for f in files), f"Missing font license in {path}")
         lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n")
     sums.write_text("".join(lines))
@@ -90,8 +98,11 @@ if platform in desktops:
     with ZipFile(out / f"{name}-{platform}.zip", "w", ZIP_DEFLATED) as archive:
         for binary in ["gallery" + ext, "player" + ext]:
             archive.write(Path("target/release") / binary, f"{name}/{binary}")
-        for doc in ["README.md", "player/assets/SOURCES.md", "player/assets/cover-prompt.txt"]:
-            archive.write(doc, f"{name}/{doc}")
+        archive.write("docs/desktop.md", f"{name}/README.md")
+        archive.write("player/assets/cover-prompt.txt", f"{name}/credits/cover-prompt.txt")
+        credits = Path("player/assets/SOURCES.md").read_text(encoding="utf-8")
+        cover = f"https://github.com/MoonRiverHeart/luma-ui/blob/{tag}/player/assets/covers.png"
+        archive.writestr(f"{name}/credits/SOURCES.md", credits.replace("(covers.png)", f"({cover})"))
 elif platform == "android":
     shutil.copyfile("target/android/luma-demo.apk", out / f"{name}-android.apk")
 elif platform == "ios":
