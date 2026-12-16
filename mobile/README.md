@@ -1,0 +1,87 @@
+# 在移动端使用 Luma UI
+
+Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的普通 Rust 字段和控件，再运行对应平台的构建脚本。原生视图只负责传递触摸、提供可用区域、显示像素和安排重绘。构建脚本从仓库根目录执行，使用稳定版 Rust、Bash 和 Cargo 默认的 `target` 目录。
+
+## 接入自己的界面
+
+使用核心库时关闭桌面特性，不需要引入窗口、文件选择器和音频依赖。
+
+```toml
+[dependencies]
+luma-ui = { path = "../luma-ui", default-features = false }
+```
+
+```rust
+use luma_ui::{Context, MobileSurface, TouchPhase};
+
+let font = include_bytes!("my-font.ttf");
+let mut surface = MobileSurface::new(Context::with_font(font.to_vec()).unwrap());
+let mut enabled = true;
+let mut draw = |ui: &mut luma_ui::Ui| { ui.switch("星光", &mut enabled); };
+
+// 720 × 1280 物理像素，2 倍屏。绘制时使用 360 × 640 逻辑像素。
+let frame = surface.render(720, 1280, 2., &mut draw).unwrap();
+assert_eq!(frame.len(), 720 * 1280 * 4);
+surface.touch(1, TouchPhase::Start, 100., 70.);
+if surface.touch(1, TouchPhase::End, 100., 70.) {
+    let _frame = surface.render(720, 1280, 2., &mut draw);
+}
+```
+
+- 将 `MobileSurface` 和业务状态保存在视图的整个生命周期内。先绘制一次，后续触摸按上一帧控件位置命中。小控件在空白处扩展至至少 44 × 44 个逻辑像素，优先选择直接命中的控件。
+- `touch` 接收相对视图原点的物理像素。也可向 `event` 传入逻辑坐标的 `Event::Touch`。一次只捕获第一根手指，系统中断时传 `Cancel`。
+- `render` 返回按行排列、预乘 Alpha 的 RGBA8 数据，每行 `width * 4` 字节。宿主在下一次修改视图前完成拷贝。原生接口见 [luma.h](include/luma.h)，所有调用必须在创建该视图的 UI 线程上完成。
+- `redraw_after()` 返回 `None` 时等待输入或尺寸变化，零延迟请求下一帧。进入后台调用 `suspend()` 释放帧缓存，恢复时重新绘制。尺寸或密度变化会清除上一帧的触摸状态。
+- 示例内嵌 [Noto Sans CJK SC 子集](assets/OFL.txt)，只含演示文本需要的字形和可打印 ASCII。新增文字时请替换为覆盖所需字符的授权字体，并同步更新随包提供的字体许可。首版没有接入系统软键盘、多指手势或原生辅助功能树。
+
+## Android
+
+需要 Android SDK Platform 36、Build Tools 36.0.0、NDK r27d、JDK 17 或更高版本和 zip。设置 `ANDROID_HOME` 指向 SDK。使用其他安装目录时可分别设置 `ANDROID_NDK_HOME`、`ANDROID_BUILD_TOOLS` 和 `ANDROID_PLATFORM_JAR`。
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+mobile/android/build.sh
+adb install -r target/android/luma-demo.apk
+adb shell am start -n dev.luma.demo/.MainActivity
+```
+
+[Java View](android/src/dev/luma/demo/LumaView.java) 通过 JNI 调用 [NDK Bitmap API](https://developer.android.com/ndk/reference/group/bitmap)。APK 包含 arm64-v8a 和 x86_64，最低 API 24。首次构建会生成本机演示密钥 `target/android/demo.p12`，仅用于测试。不同机器或清理目标目录后生成的签名不同，覆盖安装时需使用原签名。正式分发请配置自己的签名。
+
+## iOS
+
+使用 macOS、Xcode 和 Python 3。已有发布包时解压 iOS ZIP，可以直接从添加本地包开始。
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+mobile/ios/build.sh
+```
+
+1. 在 Xcode 创建 iOS 15+ 的 SwiftUI App。选择 **File → Add Package Dependencies → Add Local**，选中含 `Package.swift` 的 `mobile/ios` 或已解压的包目录，添加 `LumaUI` 产品。
+2. 用 [LumaDemoApp.swift](ios/Example/LumaDemoApp.swift) 替换默认应用入口。UIKit 项目可直接创建 `LumaView(frame: .zero)` 并约束到安全区。
+3. 选择模拟器运行，或用自己的开发团队签名后在真机调试。
+
+[Swift Package](ios/Package.swift) 包含真机 arm64 和模拟器 arm64 / x86_64 的 [XCFramework](https://developer.apple.com/documentation/Xcode/distributing-binary-frameworks-as-swift-packages)。脚本默认调用 `lipo`，也可用 `LIPO` 指定等效工具。设置 `LLVM_OBJCOPY` 可去掉静态库中附带的 LLVM 位码。发布包内置示例的 Rust 逻辑，修改 Rust 代码后需重建。
+
+## HarmonyOS NEXT 和 OpenHarmony
+
+[ArkUI 页面](harmony/entry/src/main/ets/pages/Index.ets) 通过 [N-API](harmony/bridge.c) 加载两种架构的 `libluma.so`。工程使用 Stage 模型。构建环境见 [Rust 的 OpenHarmony 目标说明](https://doc.rust-lang.org/stable/rustc/platform-support/openharmony.html)。
+
+```sh
+rustup target add aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos
+export OHOS_SDK_NATIVE=/path/to/sdk/openharmony/native
+mobile/harmony/build.sh
+```
+
+**HarmonyOS NEXT** 使用 DevEco Studio 打开 `mobile/harmony`，或者打开解压后的鸿蒙工程包，后者已包含原生库。将工程放在不含中文和空格的路径，安装 [HarmonyOS 5.0.3 API 15](https://developer.huawei.com/consumer/en/doc/atomic-releases/atomic-releasenotes-503/) 对应的 SDK，等待依赖同步。按需修改应用标识，在 **Project Structure → Signing Configs** 配置自己的签名后运行。工程的 [产品配置](harmony/build-profile.json5) 使用 [HarmonyOS 运行环境](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V5/ide-hvigor-build-profile-V5)。
+
+**OpenHarmony** 使用 Linux 上的 API 15 完整 SDK、Node.js、npm 和 JDK。以下命令在临时目录中构建，保留原 DevEco 配置。
+
+```sh
+export OHOS_BASE_SDK_HOME=/path/to/ohos-sdk   # 下有 15/native、15/ets、15/js、15/previewer、15/toolchains
+npm install --prefix target/hvigor --registry=https://repo.harmonyos.com/npm/ \
+    @ohos/hvigor@5.19.8 @ohos/hvigor-ohos-plugin@5.19.8
+export NODE_PATH="$PWD/target/hvigor/node_modules"
+mobile/harmony/assemble-openharmony.sh
+```
+
+输出为 `target/harmony/luma-demo-unsigned.hap`。此包使用 OpenHarmony SDK，未签名。华为设备调试请使用上面的 HarmonyOS 工程和对应签名。

@@ -1,0 +1,45 @@
+[workspace]
+members = ["mobile"]
+default-members = ["."]
+resolver = "3"
+
+[package]
+name = "luma-ui"
+version = "0.1.0"
+edition = "2024"
+description = "Small immediate-mode Rust UI for desktop and mobile applications"
+default-run = "gallery"
+
+[features]
+default = ["desktop"]
+snapshot = ["tiny-skia/png-format"]
+player = ["desktop", "dep:midly", "dep:rodio", "dep:rfd", "tiny-skia/png-format"]
+desktop = ["dep:winit", "dep:softbuffer"]
+
+[dependencies]
+ab_glyph = "0.2"
+midly = { version = "0.5", optional = true, default-features = false, features = ["std"] }
+rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "mp3", "flac", "wav", "vorbis", "mp4"] }
+rfd = { version = "0.18", optional = true }
+fontdb = "0.24"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+softbuffer = { version = "0.4", optional = true, default-features = false, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
+winit = { version = "0.30", optional = true }
+
+[[bin]]
+name = "gallery"
+path = "demo/main.rs"
+required-features = ["desktop"]
+
+[profile.release]
+strip = true
+lto = "thin"
+
+[[example]]
+name = "counter"
+required-features = ["desktop"]
+
+[[bin]]
+name = "player"
+path = "player/main.rs"
+required-features = ["player"]

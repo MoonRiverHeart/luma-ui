@@ -1,0 +1,12 @@
+{
+  "app": {
+    "products": [{
+      "name": "default", "runtimeOS": "HarmonyOS",
+      "compileSdkVersion": "5.0.3(15)", "compatibleSdkVersion": "5.0.3(15)", "targetSdkVersion": "5.0.3(15)"
+    }],
+    "buildModeSet": [ { "name": "debug" }, { "name": "release" } ]
+  },
+  "modules": [
+    { "name": "entry", "srcPath": "./entry", "targets": [{ "name": "default", "applyToProducts": ["default"] }] }
+  ]
+}

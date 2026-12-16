@@ -1,0 +1,12 @@
+[package]
+name = "luma-mobile"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+luma-ui = { path = "..", default-features = false }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }

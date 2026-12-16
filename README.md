@@ -1,0 +1,115 @@
+# Luma UI
+
+用 Rust 写的轻量即时模式 UI。桌面窗口和移动端视图共用一套控件、布局和绘制代码。状态保存在普通 Rust 变量里，控件接收可变引用，按钮在触发时返回 `true`。
+
+![Luma UI 浅色预览](docs/preview.png)
+
+[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
+
+## Android、iOS 和鸿蒙
+
+移动端示例共用 [Rust 界面](mobile/src/app.rs)。竖屏时设置面板位于画布下方，横屏时两者并排。可以切换晨曦、黄昏、月夜，拖动滑块调整光源高度。下图来自 Android 15 模拟器。
+
+<img src="docs/android.png" alt="竖屏浅色界面" width="22%"> <img src="docs/android-wide.png" alt="横屏深色界面" width="73%">
+
+| 平台 | 入口 | v0.1.0 验证情况 |
+| --- | --- | --- |
+| Android 7.0+ | [Java View 和 JNI](mobile/android) | 双架构 APK，已在 x86_64 模拟器验证交互和旋转 |
+| iOS 15+ | [UIKit 和 SwiftUI](mobile/ios) | 已构建真机和模拟器 XCFramework，未在 Xcode 运行 |
+| HarmonyOS NEXT | [ArkUI 和 N-API](mobile/harmony) | 提供 DevEco 工程，已用 OpenHarmony API 15 编译未签名 HAP，未上机 |
+
+[构建和嵌入指南](mobile/README.md)包含各平台的工具链、命令和限制。移动端目前演示基础控件，音乐播放器使用桌面音频和文件对话框。
+
+## Luma Music 播放器
+
+![播放器](docs/player.png)
+
+```sh
+cargo run --release --features player --bin player
+```
+
+启动后按空格试听。六首示范曲由 Rust 读取公版 MIDI 并实时合成，曲谱和封面都随程序打包，离线即可运行。[曲目、版本和封面来源](player/assets/SOURCES.md)
+
+- 点击「添加音乐」可多选文件，也可以把文件拖到窗口，或在运行命令末尾加上 `-- 文件路径`。支持 MP3、FLAC、PCM WAV、Ogg Vorbis 和 AAC 编码的 M4A / MP4。
+- 点击曲目直接播放。空格暂停或继续，左右方向键跳转 5 秒。滑块聚焦时方向键微调其值，Tab 聚焦的按钮可用空格或 Enter 激活。
+- 拖动进度条定位，点击扬声器静音或取消静音。没有可用时长的文件只显示已播放时间。
+- 点击爱心收藏，点「我喜欢」筛选。列表超过 6 首时可滚动或翻页。随机播放保留本轮顺序，上一步会回到上一首。循环按钮可切换列表循环、单曲循环和不循环。
+- 播放列表和收藏仅保留在本次运行中。导入曲目按文件名显示，支持 `艺术家 - 曲名` 命名，封面从内置插画中轮换。
+
+`player` 是可选功能，基础框架不会引入音频依赖。Linux 编译播放器需要 pkg-config 和 ALSA 开发包，Fedora 对应 `alsa-lib-devel`，Debian / Ubuntu 对应 `libasound2-dev`。使用系统文件选择器需要桌面文件选择门户或 Zenity。
+
+[界面](player/main.rs) · [本地解码和播放队列](player/audio.rs) · [钢琴合成](player/piano.rs) · [封面与图标](player/art.rs)
+
+## 运行
+
+需要稳定版 Rust 和对应平台的链接器。Linux 桌面支持 Wayland 和 X11，使用系统字体显示中文。缺字时可以安装 Noto Sans CJK SC。Windows 和 macOS 优先匹配微软雅黑和苹方。
+
+```sh
+cargo run --release
+cargo run --release --example counter
+```
+
+在右侧输入标题、切换配色、拖动滑块，左侧画布会同步更新。「随机风景」更换山形和光源高度，「重置」还原画面并保留深浅色偏好。
+
+## 在自己的应用里使用
+
+在应用的 `Cargo.toml` 中添加本地路径依赖，按实际目录调整路径。
+
+```toml
+[dependencies]
+luma-ui = { path = "../luma-ui" }
+```
+
+```rust
+use luma_ui::Window;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut name = String::from("小林");
+    let mut count = 0;
+    Window::new("你好", [320, 200]).run(move |ui| {
+        ui.input(&mut name, "你的名字");
+        ui.heading(&format!("你好，{name}"));
+        if ui.button(&format!("点击次数  {count}")) {
+            count += 1;
+        }
+    })
+}
+```
+
+默认从上到下排列。坐标、字号、间距都使用逻辑像素，框架根据窗口缩放比例绘制。
+
+| 用途 | API |
+| --- | --- |
+| 文字与按钮 | `label`、`heading`、`text`、`button`、`icon_button` |
+| 表单 | `input`、`checkbox`、`switch`、`slider`、`segmented` |
+| 布局 | `row`、`panel`、`at`、`take`、`space`、`separator` |
+| 自定义控件 | 用 `ui.take(高度)` 预留位置，用 `ui.clickable` 处理点击，用 `ui.paint` 绘制 |
+| 主题 | 替换 `ui.theme`，用 `ui.clear(ui.theme.background)` 更新背景 |
+| 窗口交互 | `ui.shortcut`、`ui.dropped_files`、`ui.scroll_delta`、`ui.request_redraw_after` |
+
+用 Tab 或 Shift + Tab 切换焦点，Enter 或空格触发按钮，方向键调整滑块。输入框支持输入法预编辑和提交、左右移动、Home、End、删除及 Ctrl / Cmd + A 全选。
+
+## 渲染和边界
+
+- `winit` 接收窗口事件，`softbuffer` 提交像素。空闲时事件循环等待，鼠标在普通控件内部移动不会重复触发绘制。
+- `tiny-skia` 负责 CPU 矢量绘制，`fontdb` 和 `ab_glyph` 负责系统字体匹配和字形栅格化。框架复用帧缓冲并缓存字形。示例还缓存了山林、天空遮罩和光源。
+- 只需要离屏绘制时，可以禁用默认的 `desktop` 特性。创建 `Context` 和 `Pixmap`，通过 `event` 传入事件，调用 `render` 绘制。返回 `true` 表示需要再绘制一帧。
+- 桌面入口使用单窗口，移动端通过 `MobileSurface` 嵌入原生视图。焦点按可交互控件的调用顺序识别，动态增删控件时需留意顺序。文本支持单行编辑，按 Unicode 码位移动光标，尚未实现复杂文字塑形、剪贴板和多行编辑。
+
+## 验证
+
+```sh
+cargo test --workspace --all-features --all-targets
+cargo test --no-default-features
+cargo test --release --bin gallery frame_time -- --ignored --nocapture
+```
+
+性能测试在预热后分别绘制 100 帧，输出中位数和第 95 百分位耗时。两组场景分别复用整幅风景、逐帧改变光源高度。结果只统计 CPU 离屏绘制，不含窗口呈现、首次加载字体或更换山形。
+
+在没有桌面的环境中也可以用示例生成预览图。
+
+```sh
+cargo run --release --features snapshot -- preview.png
+cargo run --release --features snapshot -- dark.png --dark
+cargo run --release --features player --bin player -- --snapshot player.png
+```

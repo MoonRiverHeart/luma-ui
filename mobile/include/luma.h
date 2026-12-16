@@ -1,0 +1,23 @@
+#ifndef LUMA_MOBILE_H
+#define LUMA_MOBILE_H
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+// Use a view only on its creating UI thread. A zero handle means failure.
+uint32_t luma_create(void);
+void luma_destroy(uint32_t view);
+void luma_suspend(uint32_t view);
+// Pixel sizes exclude system bars. Copy width*height*4 bytes before the next
+// render, suspend or destroy. The buffer is premultiplied RGBA8, row-major.
+const uint8_t* luma_render(uint32_t view, uint32_t width, uint32_t height, float density);
+// Time in milliseconds to the next frame. -1 sleeps until input or resize.
+int32_t luma_delay(uint32_t view);
+enum { LUMA_DOWN = 0, LUMA_MOVE = 1, LUMA_UP = 2, LUMA_CANCEL = 3 };
+// Physical pixel coordinates, relative to the view. Nonzero requests a frame.
+int32_t luma_touch(uint32_t view, uint32_t phase, uint32_t id, float x, float y);
+#ifdef __cplusplus
+}
+#endif
+#endif
