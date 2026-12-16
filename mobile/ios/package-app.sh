@@ -17,7 +17,7 @@ for sdk in iphonesimulator iphoneos; do
         ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
     app="$work/build/Build/Products/Release-$sdk/LumaDemo.app"
     plutil -lint "$app/Info.plist"
-    xcrun lipo -verify_arch arm64 "$app/LumaDemo"
+    xcrun lipo "$app/LumaDemo" -verify_arch arm64
     if [[ "$sdk" == iphonesimulator ]]; then
         codesign --force --sign - "$app"
         codesign --verify --strict "$app"
