@@ -2,6 +2,16 @@
 
 Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的普通 Rust 字段和控件，再运行对应平台的构建脚本。原生视图只负责传递触摸、提供可用区域、显示像素和安排重绘。构建脚本从仓库根目录执行，使用稳定版 Rust、Bash 和 Cargo 默认的 `target` 目录。
 
+## 直接下载应用包
+
+打开 [GitHub Actions](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml)，选择 **Run workflow**，勾选 `mobile_only`，保持 `publish` 关闭。点击完成的运行记录下载三个构建附件并解压。正式版也可从 [Releases](https://github.com/MoonRiverHeart/luma-ui/releases/latest) 直接下载各个文件。
+
+| CI 附件 | 文件及用途 |
+| --- | --- |
+| `build-android` | `*-android.apk` 使用临时演示签名，可以直接在支持的 Android 设备测试。 |
+| `build-ios` | `*-ios-simulator.zip` 含 ARM64 模拟器应用，`*-ios-unsigned.ipa` 是待签名的真机包，`*-ios.zip` 含 Swift Package 和 Xcode 示例工程。 |
+| `build-harmonyos` | `*-openharmony-unsigned.hap` 供 OpenHarmony API 15 签名测试，`*-harmonyos.zip` 是带原生库的 HarmonyOS NEXT 工程。 |
+
 ## 接入自己的界面
 
 使用核心库时关闭桌面特性，不需要引入窗口、文件选择器和音频依赖。
@@ -49,12 +59,24 @@ adb shell am start -n dev.luma.demo/.MainActivity
 
 ## iOS
 
-使用 macOS、Xcode 和 Python 3。已有发布包时解压 iOS ZIP，可以直接从添加本地包开始。
+在 Apple 芯片 Mac 上启动 iOS 模拟器，解压模拟器包后运行以下命令。
+
+```sh
+xcrun simctl install booted LumaDemo.app
+xcrun simctl launch booted dev.luma.demo
+```
+
+真机 IPA 没有开发者签名，无法直接安装。调试真机时解压开发包，打开 `Example/LumaDemo.xcodeproj`，选择自己的开发团队和应用标识，按照 [Apple 设备分发指南](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices) 配置签名。
+
+从源码构建需要 macOS、Xcode 和 Python 3。
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 mobile/ios/build.sh
+mobile/ios/package-app.sh
 ```
+
+应用输出到 `target/ios/`。将框架集成到其他应用时可按以下步骤操作。
 
 1. 在 Xcode 创建 iOS 15+ 的 SwiftUI App。选择 **File → Add Package Dependencies → Add Local**，选中含 `Package.swift` 的 `mobile/ios` 或已解压的包目录，添加 `LumaUI` 产品。
 2. 用 [LumaDemoApp.swift](ios/Example/LumaDemoApp.swift) 替换默认应用入口。UIKit 项目可直接创建 `LumaView(frame: .zero)` 并约束到安全区。

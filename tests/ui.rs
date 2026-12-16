@@ -198,3 +198,37 @@ fn app_shortcuts_do_not_steal_spaces_from_text_fields() {
     ctx.render(&mut pic, 1., &mut view);
     assert_eq!(title, " ");
 }
+
+#[test]
+fn scaled_layers_clip_and_interpolate_premultiplied_pixels() {
+    let mut ctx = Context::default();
+    let mut frame = Pixmap::new(3, 2).unwrap();
+    let mut source = Pixmap::new(2, 1).unwrap();
+    source
+        .data_mut()
+        .copy_from_slice(&[255, 0, 0, 255, 0, 0, 255, 255]);
+    ctx.render(&mut frame, 1., |ui| {
+        ui.paint.image_fit(Rect::new(0., 0., 3., 2.), &source);
+    });
+    for row in frame.data().as_chunks::<12>().0 {
+        assert_eq!(row, &[255, 0, 0, 255, 128, 0, 128, 255, 0, 0, 255, 255]);
+    }
+    source.data_mut()[4..].fill(0);
+    ctx.render(&mut frame, 1., |ui| {
+        ui.clear(0x00ff00);
+        ui.paint.image_fit(Rect::new(-1., -1., 3., 3.), &source);
+    });
+    assert_eq!(&frame.data()[..8], &[128, 127, 0, 255, 0, 255, 0, 255]);
+}
+
+#[test]
+fn resize_defers_expensive_work_and_schedules_a_final_frame() {
+    let (mut ctx, mut frame) = surface();
+    ctx.render(&mut frame, 1., |ui| assert!(!ui.paint.is_resizing()));
+    let mut larger = Pixmap::new(326, 182).unwrap();
+    ctx.render(&mut larger, 1., |ui| {
+        assert!(ui.paint.is_resizing());
+        assert_eq!(ui.content_bounds(), ui.bounds());
+    });
+    assert!(ctx.redraw_after().is_some());
+}

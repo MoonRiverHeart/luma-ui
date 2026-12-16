@@ -93,22 +93,24 @@ impl Ui<'_> {
         let style = Text::new(15., t.text);
         let w = self.paint.measure(label, style) + if switch { 56. } else { 32. };
         let r = self.allocate(w, 28.);
+        let progress = self.animate(
+            u8::from(*value) as f32,
+            std::time::Duration::from_millis(140),
+        );
         let changed = self.clickable(r, |p, hover, _| {
             let color = if hover && switch && !*value {
                 t.muted
             } else if hover {
                 t.hover
-            } else if *value {
-                t.accent
             } else {
-                t.border
+                crate::mix(t.border, t.accent, progress)
             };
             let cy = r.cy();
             if switch {
                 let x = r.right() - 42.;
                 p.text(Rect::new(r.x, r.y, r.w - 48., r.h), label, style);
                 p.rounded(Rect::new(x, cy - 12., 42., 24.), 12., color);
-                p.circle(x + if *value { 30. } else { 12. }, cy, 9., 0xffffff);
+                p.circle(x + 12. + 18. * progress, cy, 9., 0xffffff);
             } else {
                 let box_rect = Rect::new(r.x, cy - 9.5, 19., 19.);
                 p.rounded(box_rect, 5., color);
@@ -144,11 +146,21 @@ impl Ui<'_> {
         let r = self.allocate(92. * labels.len() as f32, 42.);
         self.paint.rounded(r, 10., t.soft);
         let w = (r.w - 6.) / labels.len() as f32;
+        let pos = self.animate(*selected as f32, std::time::Duration::from_millis(160));
+        self.paint.rounded(
+            Rect::new(
+                r.x + 3. + w * pos.clamp(0., labels.len() as f32 - 1.),
+                r.y + 3.,
+                w,
+                r.h - 6.,
+            ),
+            8.,
+            t.surface,
+        );
         for (i, label) in labels.iter().enumerate() {
             let segment = Rect::new(r.x + 3. + w * i as f32, r.y + 3., w, r.h - 6.);
             if self.clickable(segment, |p, hover, _| {
                 let style = if i == *selected {
-                    p.rounded(segment, 8., t.surface);
                     Text::new(15., t.accent).bold()
                 } else {
                     Text::new(15., if hover { t.accent } else { t.muted })

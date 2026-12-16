@@ -17,7 +17,7 @@
 | 平台 | 入口 | 验证范围 |
 | --- | --- | --- |
 | Android 7.0+ | [Java View 和 JNI](mobile/android) | 双架构 APK，已在 x86_64 模拟器验证交互和旋转 |
-| iOS 15+ | [UIKit 和 SwiftUI](mobile/ios) | 构建真机和模拟器 XCFramework，在 CI 中编译 UIKit 并检查 SwiftUI 示例，未做真机测试 |
+| iOS 15+ | [UIKit 和 SwiftUI](mobile/ios) | 提供未签名 IPA、ARM64 模拟器应用和 Swift Package，未做真机测试 |
 | HarmonyOS NEXT | [ArkUI 和 N-API](mobile/harmony) | 提供 DevEco 工程，已用 OpenHarmony API 15 编译未签名 HAP，未上机 |
 
 [构建和嵌入指南](mobile/README.md)包含各平台的工具链、命令和限制。移动端目前演示基础控件，音乐播放器使用桌面音频和文件对话框。
@@ -91,6 +91,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 用 Tab 或 Shift + Tab 切换焦点，Enter 或空格触发按钮，方向键调整滑块。输入框支持输入法预编辑和提交、左右移动、Home、End、删除及 Ctrl / Cmd + A 全选。
 
+## 动画和窗口缩放
+
+开关、分段选择和深浅主题会平滑过渡。自定义控件可以用 `ui.animate(target, duration)` 插值，首次绘制直接显示目标值，中途反向时从当前位置继续。每帧保持调用顺序稳定。动画完成后停止请求新帧。
+
+- 用 `ui.bounds()` 绘制铺满窗口的背景。用 `ui.content_bounds()` 布置需要跟随最大化和还原过渡的内容。原生窗口外框和最小化效果由操作系统控制。
+- 高成本图层可在 `ui.paint.is_resizing()` 为真时通过 `ui.paint.image_fit(rect, &cached)` 复用。连续拖动过程中合并尺寸事件，停止约 100 毫秒后按实际尺寸精绘。大幅跳变的内容过渡持续约 180 毫秒。
+- 桌面缩放系数达到 1.75 时，调整尺寸期间临时使用一半的横纵绘制分辨率。触摸或鼠标仍按窗口逻辑坐标命中。过渡结束后恢复原生分辨率。
+
 ## 渲染和边界
 
 - `winit` 接收窗口事件，`softbuffer` 提交像素。空闲时事件循环等待，鼠标在普通控件内部移动不会重复触发绘制。
@@ -102,11 +110,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 [工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。桌面包包含 `gallery` 和 `player`。
 
-1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。完成后从运行页面下载 `release-vX.Y.Z` 附件。
-2. **准备版本**。同步两个 Cargo 清单、锁文件、Android 和鸿蒙的版本号，递增两个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
+1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
+2. **准备版本**。同步两个 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
 3. **发布**。从 `main` 手动运行并勾选 `publish`，全部检查通过后创建对应标签和正式版。也可以直接推送匹配版本的 `vX.Y.Z` 标签触发发布，两种方式任选其一。已有版本不会被覆盖。
 
-发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供开发包，OpenHarmony 提供未签名 HAP。下载同一版本的八个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
+发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供模拟器应用、未签名 IPA 和开发包，OpenHarmony 提供未签名 HAP。下载同一版本的十个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
 
 ## 验证
 

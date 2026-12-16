@@ -3,7 +3,7 @@ mod landscape;
 use landscape::{Landscape, Scene};
 #[cfg(any(feature = "snapshot", test))]
 use luma_ui::Pixmap;
-use luma_ui::{Color, Painter, Rect, Text, Theme, Ui, Window};
+use luma_ui::{Color, Painter, Rect, Text, Ui, Window};
 use tiny_skia::PathBuilder;
 
 const SIZE: [u32; 2] = [1000, 664];
@@ -36,19 +36,16 @@ impl Default for Gallery {
 
 impl Gallery {
     fn show(&mut self, ui: &mut Ui) {
-        let b = ui.bounds();
-        if self.dark {
-            ui.theme = Theme::DARK;
-            ui.clear(ui.theme.background);
-        }
+        let b = ui.content_bounds();
+        ui.dark_mode(self.dark);
         let margin = (b.w * 0.032).clamp(20., 48.);
         let width = (b.w - 2. * margin).min(1250.);
-        let left = (b.w - width) / 2.;
+        let left = b.x + (b.w - width) / 2.;
         self.header(ui, left);
         let gap = 24.;
         let right = (width * 0.395).clamp(324., 430.);
         let h = (b.h - 104. - margin).min(700.);
-        let y = 104. + (b.h - 104. - margin - h) / 2.;
+        let y = b.y + 104. + (b.h - 104. - margin - h) / 2.;
         ui.panel(Rect::new(left + width - right, y, right, h), |ui| {
             self.controls(ui)
         });
@@ -226,15 +223,7 @@ impl Gallery {
             ],
             radius: 12. * s,
         };
-        if self.layer.as_ref().is_none_or(|layer| layer.scene != scene) {
-            self.layer = Some(scene.render());
-        }
-        let image = self
-            .layer
-            .as_mut()
-            .unwrap()
-            .image(self.height.round() as u8);
-        p.image(art.x, art.y, image);
+        scene.draw(p, &mut self.layer, art, self.height);
         if self.show_title && !self.title.is_empty() {
             let x = art.x + 27.;
             let y = art.bottom() - 83.;

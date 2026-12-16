@@ -42,6 +42,7 @@ impl MobileSurface {
     pub fn suspend(&mut self) {
         // Discard clicks queued for the old layout, retaining cached fonts.
         self.context.input = Default::default();
+        self.context.motion = Default::default();
         self.pixels = None;
         self.wake = None;
     }
@@ -77,11 +78,10 @@ impl MobileSurface {
                 .as_ref()
                 .is_none_or(|buf| (buf.width(), buf.height()) != (width, height))
         {
-            self.suspend();
+            self.context.input = Default::default();
             self.scale = scale;
-            self.pixels = Pixmap::new(width, height);
         }
-        let pixels = self.pixels.as_mut()?;
+        let pixels = crate::resize_buffer(&mut self.pixels, width, height)?;
         self.wake = if self.context.render(pixels, scale, view) {
             Some(Duration::ZERO)
         } else {

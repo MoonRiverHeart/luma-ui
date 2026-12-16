@@ -5,6 +5,7 @@
 mod desktop;
 mod input;
 mod mobile;
+mod motion;
 mod paint;
 mod text;
 mod widgets;
@@ -17,6 +18,7 @@ pub use paint::{Color, Painter, Rect, Text};
 pub use tiny_skia::Pixmap;
 
 use input::Input;
+use motion::Motion;
 use std::{path::PathBuf, time::Duration};
 use text::Fonts;
 
@@ -33,7 +35,31 @@ pub struct Theme {
     pub pressed: Color,
 }
 
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0., 1.);
+    let channel = |shift: u32| {
+        let x = ((a >> shift) & 255) as f32;
+        let y = ((b >> shift) & 255) as f32;
+        ((x + (y - x) * t).round() as u32) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
 impl Theme {
+    pub fn blend(self, other: Self, t: f32) -> Self {
+        Self {
+            background: mix(self.background, other.background, t),
+            surface: mix(self.surface, other.surface, t),
+            soft: mix(self.soft, other.soft, t),
+            border: mix(self.border, other.border, t),
+            text: mix(self.text, other.text, t),
+            muted: mix(self.muted, other.muted, t),
+            accent: mix(self.accent, other.accent, t),
+            hover: mix(self.hover, other.hover, t),
+            pressed: mix(self.pressed, other.pressed, t),
+        }
+    }
+
     pub const LIGHT: Self = Self {
         background: 0xf5f6fa,
         surface: 0xffffff,
@@ -58,12 +84,33 @@ impl Theme {
     };
 }
 
-/// Retains only interaction state and glyphs across frames. Reuse with a pixmap
+// Retain allocation capacity while changing the row stride. Every frame is
+// cleared and drawn in full before the new dimensions are presented.
+fn resize_buffer(buffer: &mut Option<Pixmap>, w: u32, h: u32) -> Option<&mut Pixmap> {
+    if buffer
+        .as_ref()
+        .is_none_or(|b| b.width() != w || b.height() != h)
+    {
+        let size = tiny_skia::IntSize::from_wh(w, h)?;
+        let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+        if len > 512 * 1024 * 1024 {
+            return None;
+        }
+        let mut bytes = buffer.take().map(Pixmap::take).unwrap_or_default();
+        bytes.try_reserve(len.saturating_sub(bytes.len())).ok()?;
+        bytes.resize(len, 0);
+        *buffer = Pixmap::from_vec(bytes, size);
+    }
+    buffer.as_mut()
+}
+
+/// Retains interaction state, transitions and glyphs across frames. Reuse with a pixmap
 /// for tests, snapshots or an alternative window backend.
 #[derive(Default)]
 pub struct Context {
     fonts: Fonts,
     input: Input,
+    motion: Motion,
 }
 
 impl Context {
@@ -72,6 +119,7 @@ impl Context {
         Some(Self {
             fonts: Fonts::from_bytes(data)?,
             input: Input::default(),
+            motion: Motion::default(),
         })
     }
 
@@ -95,22 +143,39 @@ impl Context {
             target.width() as f32 / scale,
             target.height() as f32 / scale,
         );
+        let layout = self.motion.begin(area, std::time::Instant::now());
+        self.paint_frame(target, scale, layout, view)
+    }
+
+    fn paint_frame(
+        &mut self,
+        target: &mut Pixmap,
+        scale: f32,
+        (content, wake): (Rect, Option<Duration>),
+        view: impl FnOnce(&mut Ui),
+    ) -> bool {
         let theme = Theme::LIGHT;
         self.input.begin();
+        self.input.delay = wake;
         let mut ui = Ui {
             paint: Painter {
                 target,
                 scale,
                 fonts: &mut self.fonts,
+                resizing: wake.is_some(),
+                bounds: self.motion.bounds,
             },
             input: &mut self.input,
             theme,
-            area: area.inset(20.),
+            motion: &mut self.motion,
+            content,
+            area: content.inset(20.),
             horizontal: false,
             gap: 12.,
         };
         ui.clear(theme.background);
         view(&mut ui);
+        self.motion.end();
         self.input.end()
     }
 }
@@ -121,17 +186,45 @@ pub struct Ui<'a> {
     pub theme: Theme,
     pub gap: f32,
     input: &'a mut Input,
+    motion: &'a mut Motion,
+    content: Rect,
     area: Rect,
     horizontal: bool,
 }
 
 impl Ui<'_> {
+    /// Transition between the built-in palettes and paint the matching background.
+    pub fn dark_mode(&mut self, dark: bool) {
+        let t = self.animate(u8::from(dark) as f32, Duration::from_millis(180));
+        self.theme = Theme::LIGHT.blend(Theme::DARK, t);
+        if t > 0. {
+            self.clear(self.theme.background);
+        }
+    }
+
     pub fn clear(&mut self, color: Color) {
         self.paint.target.fill(paint::rgb(color));
     }
 
     pub fn bounds(&self) -> Rect {
         self.paint.bounds()
+    }
+
+    /// Centered content area, eased on large size jumps. Use bounds() for backgrounds.
+    pub fn content_bounds(&self) -> Rect {
+        self.content
+    }
+
+    /// Animate a finite scalar. As with interactive controls, keep calls in stable order.
+    pub fn animate(&mut self, target: f32, duration: Duration) -> f32 {
+        if !target.is_finite() {
+            return target;
+        }
+        let (value, active) = self.motion.value(target, duration);
+        if active {
+            self.request_redraw_after(motion::FRAME);
+        }
+        value
     }
 
     pub fn available(&self) -> Rect {

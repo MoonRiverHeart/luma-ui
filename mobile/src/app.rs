@@ -1,6 +1,6 @@
 //! Application state and UI, identical on all three hosts.
 use crate::landscape::{Landscape, Scene};
-use luma_ui::{Rect, Text, Theme, Ui};
+use luma_ui::{Rect, Text, Ui};
 
 pub struct App {
     night: bool,
@@ -30,10 +30,7 @@ impl App {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
-        if self.night {
-            ui.theme = Theme::DARK;
-            ui.clear(ui.theme.background);
-        }
+        ui.dark_mode(self.night);
         let b = ui.bounds();
         let wide = b.w >= 570. && b.w > b.h;
         let width = (b.w - 32.).min(if wide { 960. } else { 490. });
@@ -170,15 +167,7 @@ impl App {
                 (r.h * s).round().max(1.) as u32,
             ],
         };
-        if self.layer.as_ref().is_none_or(|old| old.scene != scene) {
-            self.layer = Some(scene.render());
-        }
-        let image = self
-            .layer
-            .as_mut()
-            .unwrap()
-            .image(self.altitude.round() as u8);
-        ui.paint.image(r.x, r.y, image);
+        scene.draw(&mut ui.paint, &mut self.layer, r, self.altitude);
         let label = ["晨光湖畔", "暮色山谷", "静夜星河"][self.palette];
         if r.h >= 135. {
             let y = r.bottom() - 68.;

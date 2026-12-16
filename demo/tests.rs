@@ -58,3 +58,18 @@ fn frame_time() {
         }
     }
 }
+
+#[test]
+fn resizing_reuses_the_scene_but_palette_changes_do_not() {
+    let mut ctx = Context::default();
+    let mut app = Gallery::default();
+    let mut pic = Pixmap::new(1000, 664).unwrap();
+    ctx.render(&mut pic, 1., |ui| app.show(ui));
+    let initial = app.layer.as_ref().unwrap().scene;
+    let mut wider = Pixmap::new(1031, 679).unwrap();
+    ctx.render(&mut wider, 1., |ui| app.show(ui));
+    assert!(app.layer.as_ref().unwrap().scene == initial);
+    app.palette = 2;
+    ctx.render(&mut wider, 1., |ui| app.show(ui));
+    assert_eq!(app.layer.as_ref().unwrap().scene.palette, 2);
+}

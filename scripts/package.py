@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import plistlib
 from pathlib import Path
 import re
 import shutil
@@ -58,7 +59,8 @@ def assemble():
     subprocess.run(["git", "archive", "--format=zip", f"--prefix={name}/",
                     "-o", str(source), "HEAD"], check=True)
     suffixes = [f"{d}.zip" for d in desktops] + [
-        "source.zip", "android.apk", "harmonyos.zip", "openharmony-unsigned.hap", "ios.zip"
+        "source.zip", "android.apk", "harmonyos.zip", "openharmony-unsigned.hap", "ios.zip",
+        "ios-simulator.zip", "ios-unsigned.ipa",
     ]
     expected = {out / f"{name}-{s}" for s in suffixes}
     sums = out / "SHA256SUMS"
@@ -107,7 +109,7 @@ elif platform == "android":
     shutil.copyfile("target/android/luma-demo.apk", out / f"{name}-android.apk")
 elif platform == "ios":
     root = Path("mobile/ios")
-    files = [p for p in tracked(root) if p.suffix == ".swift"]
+    files = [p for p in tracked(root) if p.suffix in {".swift", ".pbxproj", ".xcconfig"}]
     files.append(root / "Sources/LumaUI/OFL.txt")
     xc = root / "LumaCore.xcframework"
     files.append(xc / "Info.plist")
@@ -115,6 +117,19 @@ elif platform == "ios":
         files.extend(xc / variant / p for p in
                      ["libLumaCore.a", "Headers/luma.h", "Headers/module.modulemap"])
     pack(platform, root, files)
+    for suffix, prefix, sdk in [("simulator.zip", "", "iPhoneSimulator"),
+                                ("unsigned.ipa", "Payload/", "iPhoneOS")]:
+        package = Path(f"target/ios/luma-demo-{suffix}")
+        with ZipFile(package) as archive:
+            app = prefix + "LumaDemo.app/"
+            info = plistlib.loads(archive.read(app + "Info.plist"))
+            check(info["CFBundleIdentifier"] == "dev.luma.demo" and
+                  info["CFBundleShortVersionString"] == version and
+                  info["CFBundleVersion"] == str(harmony["versionCode"]) and
+                  sdk in info["CFBundleSupportedPlatforms"], f"Wrong app metadata in {package}")
+            check(archive.getinfo(app + info["CFBundleExecutable"]).file_size > 0,
+                  f"Missing executable in {package}")
+        shutil.copyfile(package, out / f"{name}-ios-{suffix}")
 elif platform == "harmonyos":
     root = Path("mobile/harmony")
     files = [p for p in tracked(root) if p.suffix not in {".sh", ".c"}]

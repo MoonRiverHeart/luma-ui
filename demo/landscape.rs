@@ -136,6 +136,28 @@ impl Landscape {
 }
 
 impl Scene {
+    /// Re-rasterize only after resize settles or the illustration itself changes.
+    pub fn draw(
+        &self,
+        painter: &mut luma_ui::Painter,
+        cache: &mut Option<Landscape>,
+        area: Rect,
+        altitude: f32,
+    ) {
+        if cache.as_ref().is_none_or(|old| {
+            let mut next = *self;
+            if painter.is_resizing() {
+                next.size = old.scene.size;
+                next.radius = old.scene.radius;
+            }
+            next != old.scene
+        }) {
+            *cache = Some(self.render());
+        }
+        let image = cache.as_mut().unwrap().image(altitude.round() as u8);
+        painter.image_fit(area, image);
+    }
+
     pub fn swatches(&self) -> [u32; 6] {
         let c = COLORS[self.palette];
         [c[9], c[7], c[1], c[4], c[2], c[3]]

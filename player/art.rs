@@ -54,10 +54,14 @@ impl Art {
 
     pub fn thumb(&mut self, p: &mut Painter, id: usize, r: Rect) {
         let px = (r.w * p.scale()).round().max(1.) as u32;
-        if self.thumbs.first().is_none_or(|img| img.width() != px) {
+        if self
+            .thumbs
+            .first()
+            .is_none_or(|img| !p.is_resizing() && img.width() != px)
+        {
             self.thumbs = (0..6).map(|i| self.tile(i, px, 7. * p.scale())).collect();
         }
-        p.image(r.x, r.y, &self.thumbs[id]);
+        p.image_fit(r, &self.thumbs[id]);
     }
 
     pub fn album(&mut self, p: &mut Painter, id: usize, r: Rect) {
@@ -65,21 +69,19 @@ impl Art {
         if self
             .cover
             .as_ref()
-            .is_none_or(|(i, img)| *i != id || img.width() != px)
+            .is_none_or(|(i, img)| *i != id || (!p.is_resizing() && img.width() != px))
         {
             self.cover = Some((id, self.tile(id, px, 17. * p.scale())));
         }
-        p.image(r.x, r.y, &self.cover.as_ref().unwrap().1);
+        p.image_fit(r, &self.cover.as_ref().unwrap().1);
     }
 
     pub fn backdrop(&mut self, p: &mut Painter, id: usize) {
         let w = (p.bounds().w * p.scale()).round() as u32;
         let h = (p.bounds().h * p.scale()).round() as u32;
-        if self
-            .background
-            .as_ref()
-            .is_none_or(|(i, b)| *i != id || b.width() != w || b.height() != h)
-        {
+        if self.background.as_ref().is_none_or(|(i, b)| {
+            *i != id || (!p.is_resizing() && (b.width() != w || b.height() != h))
+        }) {
             let mut pic = Pixmap::new(w, h).unwrap();
             let [top, low]: [[f32; 3]; 2] = [
                 [[38., 43., 88.], [84., 43., 78.]],
@@ -89,12 +91,23 @@ impl Art {
                 [[17., 64., 94.], [30., 31., 67.]],
                 [[91., 33., 24.], [69., 21., 30.]],
             ][id];
+            // Gaussian falloff is separable. Only the two axes need exponentials.
+            let columns: Vec<_> = (0..w)
+                .map(|col| {
+                    let x = col as f32 / w as f32;
+                    (
+                        (-11. * (x - 0.19).powi(2)).exp(),
+                        (-14. * (x - 0.21).powi(2)).exp(),
+                    )
+                })
+                .collect();
             for (row, pixels) in pic.data_mut().chunks_exact_mut(w as usize * 4).enumerate() {
                 let y = row as f32 / h as f32;
-                for (col, px) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    let x = col as f32 / w as f32;
-                    let a = (-(11. * (x - 0.19).powi(2) + 6. * (y - 0.05).powi(2))).exp();
-                    let b = (-(14. * (x - 0.21).powi(2) + 12. * (y - 0.57).powi(2))).exp();
+                let ay = (-6. * (y - 0.05).powi(2)).exp();
+                let by = (-12. * (y - 0.57).powi(2)).exp();
+                for (px, (ax, bx)) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
+                    let a = ax * ay;
+                    let b = bx * by;
                     for k in 0..3 {
                         px[k] = ([16., 16., 26.][k] + top[k] * a + low[k] * b) as u8;
                     }
@@ -103,7 +116,7 @@ impl Art {
             }
             self.background = Some((id, pic));
         }
-        p.image(0., 0., &self.background.as_ref().unwrap().1);
+        p.background(&self.background.as_ref().unwrap().1);
     }
 }
 

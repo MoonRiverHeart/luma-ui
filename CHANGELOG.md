@@ -1,3 +1,20 @@
+# Luma UI v0.1.2
+
+2026-12-16
+
+- 桌面端合并连续的尺寸变化，复用帧缓冲、风景和专辑图层。高分屏缩放过程中使用临时预览，停止后恢复原生分辨率。
+- 最大化和还原时增加内容过渡。开关、分段选择与主题也支持动画。自定义控件可调用 `ui.animate`。
+- GitHub Actions 可选 `mobile_only` 单独构建移动应用。完整发布仍包括三个桌面包、移动开发包、源码和 SHA-256 校验清单。
+
+| 移动端应用 | 使用方式 |
+| --- | --- |
+| `*-android.apk` | 临时测试签名，支持 ARM64 和 x86_64。若已有不同签名的版本，需要先卸载旧版。 |
+| `*-ios-simulator.zip` | 解压后将 `LumaDemo.app` 安装到 Apple 芯片 Mac 的 iOS 模拟器。 |
+| `*-ios-unsigned.ipa` | ARM64 真机包，安装前需要 Apple 开发者签名和描述文件。 |
+| `*-openharmony-unsigned.hap` | OpenHarmony API 15 双架构应用，安装前需签名。华为真机请使用 HarmonyOS 工程在 DevEco Studio 中配置签名。 |
+
+移动端示例是基础控件和风景画布。音乐播放器位于桌面包中。
+
 # Luma UI v0.1.1
 
 2026-12-16

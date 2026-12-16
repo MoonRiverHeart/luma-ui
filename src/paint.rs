@@ -108,10 +108,35 @@ impl Text {
     }
 }
 
+// Four 8-bit channels in 16-bit lanes. Convex interpolation cannot carry
+// into the next lane, even with the bias for rounding to the nearest byte.
+fn expand(px: [u8; 4]) -> u64 {
+    let n = u32::from_le_bytes(px) as u64;
+    (n | (n << 24)) & 0x00ff00ff00ff00ff
+}
+
+fn lerp(a: u64, b: u64, t: u64) -> u64 {
+    ((a * (256 - t) + b * t + 0x0080008000800080) >> 8) & 0x00ff00ff00ff00ff
+}
+
+fn blend(src: [u8; 4], dst: &mut [u8; 4]) {
+    match src[3] {
+        255 => *dst = src,
+        0 => (),
+        alpha => {
+            for i in 0..3 {
+                dst[i] = (src[i] as u16 + (dst[i] as u16 * (255 - alpha) as u16 + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
 pub struct Painter<'a> {
     pub(crate) target: &'a mut Pixmap,
     pub(crate) fonts: &'a mut Fonts,
     pub(crate) scale: f32,
+    pub(crate) resizing: bool,
+    pub(crate) bounds: Rect,
 }
 
 impl Painter<'_> {
@@ -120,12 +145,7 @@ impl Painter<'_> {
     }
 
     pub fn bounds(&self) -> Rect {
-        Rect::new(
-            0.,
-            0.,
-            self.target.width() as f32 / self.scale,
-            self.target.height() as f32 / self.scale,
-        )
+        self.bounds
     }
 
     fn transform(&self) -> Transform {
@@ -179,6 +199,77 @@ impl Painter<'_> {
         }
     }
 
+    /// While the surface is changing size, keep expensive layers cached.
+    /// One final frame is requested at the settled resolution.
+    pub fn is_resizing(&self) -> bool {
+        self.resizing
+    }
+
+    /// Stretch an existing layer to a logical rectangle without allocating an image.
+    pub fn image_fit(&mut self, area: Rect, pixels: &Pixmap) {
+        let s = self.scale;
+        let (w, h) = ((area.w * s).round(), (area.h * s).round());
+        if w <= 0. || h <= 0. {
+            return;
+        }
+        if w == pixels.width() as f32 && h == pixels.height() as f32 {
+            return self.image(area.x, area.y, pixels);
+        }
+        let (x, y) = ((area.x * s).round() as i64, (area.y * s).round() as i64);
+        let stride = self.target.width() as i64;
+        let cols = x.max(0)..x.saturating_add(w as i64).min(stride);
+        let rows = y.max(0)..y.saturating_add(h as i64).min(self.target.height() as i64);
+        if cols.is_empty() || rows.is_empty() {
+            return;
+        }
+
+        // Bilinear sampling at pixel centers. Precompute only the visible columns.
+        let sample = |pos: i64, len: f32, count: usize| {
+            let u = ((pos as f32 + 0.5) * count as f32 / len - 0.5).clamp(0., (count - 1) as f32);
+            let i = u as usize;
+            (
+                i,
+                (i + 1).min(count - 1),
+                ((u - i as f32) * 256.).round() as u64,
+            )
+        };
+        let sw = pixels.width() as usize;
+        let offset = cols.start as usize;
+        let xs: Vec<_> = cols.map(|i| sample(i - x, w, sw)).collect();
+        let src = pixels.data().as_chunks::<4>().0;
+        let dst = self.target.data_mut().as_chunks_mut::<4>().0;
+        for row in rows {
+            let (a, b, t) = sample(row - y, h, pixels.height() as usize);
+            let upper = &src[a * sw..(a + 1) * sw];
+            let lower = &src[b * sw..(b + 1) * sw];
+            let start = row as usize * stride as usize + offset;
+            for (pixel, &(i, j, u)) in dst[start..start + xs.len()].iter_mut().zip(&xs) {
+                let top = lerp(expand(upper[i]), expand(upper[j]), u);
+                let bot = lerp(expand(lower[i]), expand(lower[j]), u);
+                let rgba = lerp(top, bot, t);
+                blend(((rgba | (rgba >> 24)) as u32).to_le_bytes(), pixel);
+            }
+        }
+    }
+
+    /// Fill a surface from an opaque image. Reuses the same gradient during resize.
+    pub fn background(&mut self, pixels: &Pixmap) {
+        if self.target.width() == pixels.width() && self.target.height() == pixels.height() {
+            self.target.data_mut().copy_from_slice(pixels.data());
+            return;
+        }
+        let (sw, sh) = (pixels.width() as usize, pixels.height() as usize);
+        let (w, h) = (self.target.width() as usize, self.target.height() as usize);
+        let xs: Vec<_> = (0..w).map(|x| x * sw / w).collect();
+        for (y, row) in self.target.pixels_mut().chunks_exact_mut(w).enumerate() {
+            let start = (y * sh / h) * sw;
+            let src = &pixels.pixels()[start..start + sw];
+            for (dst, &x) in row.iter_mut().zip(&xs) {
+                *dst = src[x];
+            }
+        }
+    }
+
     /// Blit a cached, physical-resolution layer.
     pub fn image(&mut self, x: f32, y: f32, pixels: &Pixmap) {
         // Native-size images need no sampling. Copy opaque pixels directly
@@ -205,17 +296,7 @@ impl Painter<'_> {
                 .iter()
                 .zip(target.as_chunks_mut::<4>().0)
             {
-                match src[3] {
-                    255 => *dst = *src,
-                    0 => (),
-                    alpha => {
-                        for i in 0..3 {
-                            dst[i] = (src[i] as u16
-                                + (dst[i] as u16 * (255 - alpha) as u16 + 127) / 255)
-                                as u8;
-                        }
-                    }
-                }
+                blend(*src, dst);
             }
         }
     }

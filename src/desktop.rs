@@ -1,6 +1,6 @@
-use crate::{Context, Event, Key, Pixmap, Ui, input::Kind};
+use crate::{Context, Event, Key, Pixmap, Rect, Ui, input::Kind};
 use softbuffer::Surface;
-use std::{error::Error, num::NonZeroU32, rc::Rc};
+use std::{error::Error, num::NonZeroU32, rc::Rc, time::Instant};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
@@ -53,7 +53,11 @@ struct Screen {
     window: Rc<NativeWindow>,
     surface: Surface<Rc<NativeWindow>, Rc<NativeWindow>>,
     pixels: Option<Pixmap>,
+    presented: Option<[u32; 2]>,
     ime: bool,
+    cursor: CursorIcon,
+    next_frame: Option<Instant>,
+    hidden: bool,
 }
 
 impl Screen {
@@ -66,37 +70,65 @@ impl Screen {
             window,
             surface,
             pixels: None,
+            presented: None,
             ime: false,
+            cursor: CursorIcon::Default,
+            next_frame: None,
+            hidden: false,
         })
     }
 
-    fn draw(&mut self, ui: &mut Context, view: impl FnOnce(&mut Ui)) -> Result<()> {
+    fn draw(&mut self, ui: &mut Context, view: impl FnOnce(&mut Ui)) -> Result<ControlFlow> {
+        if self.hidden {
+            return Ok(ControlFlow::Wait);
+        }
         let w = &self.window;
         let size = w.inner_size();
+        let start = Instant::now();
         let (Some(width), Some(height)) =
             (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
         else {
-            return Ok(());
+            return Ok(ControlFlow::Wait);
         };
-        if self
-            .pixels
-            .as_ref()
-            .is_none_or(|p| (p.width(), p.height()) != (size.width, size.height))
+
+        let resized = self.presented != Some([size.width, size.height]);
+        // OS resize notifications can arrive much faster than the display.
+        // Coalesce them, but always wake for the latest size even if dragging stops.
+        if resized
+            && let Some(deadline) = self.next_frame
+            && start < deadline
         {
-            self.surface.resize(width, height)?;
-            self.pixels = Pixmap::new(size.width, size.height);
-        }
-        let pixels = self.pixels.as_mut().ok_or("invalid frame dimensions")?;
-        if ui.render(pixels, w.scale_factor() as f32, view) {
-            w.request_redraw();
+            return Ok(ControlFlow::WaitUntil(deadline));
         }
 
-        let mut frame = self.surface.buffer_mut()?;
-        for (pixel, dst) in pixels.pixels().iter().zip(frame.iter_mut()) {
-            *dst = u32::from_be_bytes([0, pixel.red(), pixel.green(), pixel.blue()]);
+        let scale = w.scale_factor() as f32;
+        let bounds = Rect::new(
+            0.,
+            0.,
+            size.width as f32 / scale,
+            size.height as f32 / scale,
+        );
+        let layout = ui.motion.begin(bounds, start);
+        // Limit raster work on dense displays only during interactive drags.
+        // Layout and pointer coordinates always use the original scale.
+        let preview = scale >= 1.75 && layout.1.is_some();
+        let step = if preview { 2 } else { 1 };
+        let pixels = crate::resize_buffer(
+            &mut self.pixels,
+            size.width.div_ceil(step),
+            size.height.div_ceil(step),
+        )
+        .ok_or("invalid frame dimensions")?;
+        let again = ui.paint_frame(pixels, scale / step as f32, layout, view);
+        // Leave the previous surface attached until a complete replacement is ready.
+        if resized {
+            self.surface.resize(width, height)?;
         }
+        let mut frame = self.surface.buffer_mut()?;
+        present_pixels(pixels, &mut frame, size.width as usize, preview);
         w.pre_present_notify();
         frame.present()?;
+        self.presented = Some([size.width, size.height]);
         if self.ime != ui.input.ime.is_some() {
             self.ime = ui.input.ime.is_some();
             w.set_ime_allowed(self.ime);
@@ -104,13 +136,50 @@ impl Screen {
         if let Some(r) = ui.input.ime {
             w.set_ime_cursor_area(LogicalPosition::new(r.x, r.y), LogicalSize::new(r.w, r.h));
         }
-        w.set_cursor(match ui.input.hovered() {
+        let cursor = match ui.input.hovered() {
             Some(Kind::Edit) => CursorIcon::Text,
             Some(Kind::Slider) => CursorIcon::EwResize,
             Some(Kind::Button) => CursorIcon::Pointer,
             None => CursorIcon::Default,
-        });
-        Ok(())
+        };
+        if self.cursor != cursor {
+            w.set_cursor(cursor);
+            self.cursor = cursor;
+        }
+        self.next_frame = Some(start + crate::motion::FRAME);
+        if again {
+            w.request_redraw();
+        }
+        Ok(ui
+            .redraw_after()
+            .and_then(|delay| start.checked_add(delay))
+            .map_or(ControlFlow::Wait, ControlFlow::WaitUntil))
+    }
+}
+
+fn present_pixels(pixels: &Pixmap, frame: &mut [u32], stride: usize, preview: bool) {
+    let rgb = |pixel: &tiny_skia::PremultipliedColorU8| {
+        u32::from_be_bytes([0, pixel.red(), pixel.green(), pixel.blue()])
+    };
+    if !preview {
+        for (src, dst) in pixels.pixels().iter().zip(frame) {
+            *dst = rgb(src);
+        }
+        return;
+    }
+    let rows = pixels.pixels().chunks_exact(pixels.width() as usize);
+    for (src, pair) in rows.zip(frame.chunks_mut(2 * stride)) {
+        let (top, bottom) = pair.split_at_mut(stride);
+        let (pairs, tail) = top.as_chunks_mut::<2>();
+        for (pixel, out) in src.iter().zip(pairs) {
+            *out = [rgb(pixel); 2];
+        }
+        if !tail.is_empty() {
+            tail[0] = rgb(&src[src.len() - 1]);
+        }
+        if !bottom.is_empty() {
+            bottom.copy_from_slice(top);
+        }
     }
 }
 
@@ -153,17 +222,28 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
         let window = &screen.window;
         let event = match event {
             CloseRequested => return events.exit(),
+            Occluded(hidden) => {
+                screen.hidden = hidden;
+                if hidden {
+                    events.set_control_flow(ControlFlow::Wait);
+                } else {
+                    window.request_redraw();
+                }
+                return;
+            }
+            Resized(size) if size.width == 0 || size.height == 0 => {
+                events.set_control_flow(ControlFlow::Wait);
+                return;
+            }
             Resized(_) | ScaleFactorChanged { .. } => return window.request_redraw(),
             RedrawRequested => {
-                if let Err(e) = screen.draw(&mut self.ui, &mut self.view) {
-                    self.error = Some(e);
-                    events.exit();
+                match screen.draw(&mut self.ui, &mut self.view) {
+                    Ok(flow) => events.set_control_flow(flow),
+                    Err(e) => {
+                        self.error = Some(e);
+                        events.exit();
+                    }
                 }
-                events.set_control_flow(
-                    self.ui
-                        .redraw_after()
-                        .map_or(ControlFlow::Wait, ControlFlow::wait_duration),
-                );
                 return;
             }
             DroppedFile(path) => Event::Drop(path),
@@ -228,5 +308,27 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
         if self.ui.event(event) {
             window.request_redraw();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_covers_odd_sized_surface_including_last_column_and_row() {
+        let mut pixels = Pixmap::new(2, 2).unwrap();
+        pixels
+            .data_mut()
+            .copy_from_slice(&[1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
+        let mut dst = [0; 9];
+        present_pixels(&pixels, &mut dst, 3, true);
+        assert_eq!(
+            dst,
+            [
+                0x010203, 0x010203, 0x040506, 0x010203, 0x010203, 0x040506, 0x070809, 0x070809,
+                0x0a0b0c
+            ]
+        );
     }
 }

@@ -69,11 +69,11 @@ impl App {
             self.music.seek(self.music.position + 5.);
         }
         self.reveal |= old != self.music.current;
-        let screen = ui.bounds();
+        let screen = ui.content_bounds();
         let width = (screen.w - 88.).min(1250.);
-        let x = (screen.w - width) * 0.5;
+        let x = screen.x + (screen.w - width) * 0.5;
         let h = (screen.h - 242.).clamp(390., 620.);
-        let top = (screen.h - h - 48.) * 0.5;
+        let top = screen.y + (screen.h - h - 48.) * 0.5;
         let body = Rect::new(x, top, width, h);
         let col = (width * 0.417).min(h - 85.).round();
         let gap = (width * 0.068).round();
@@ -89,7 +89,7 @@ impl App {
         self.header(ui, x);
         self.now_playing(ui, cover);
         self.queue(ui, list);
-        self.transport(ui, Rect::new(x, screen.h - 134., width, 134.));
+        self.transport(ui, Rect::new(x, screen.bottom() - 134., width, 134.));
         if self.music.playing() {
             ui.request_redraw_after(Duration::from_millis(80));
         }

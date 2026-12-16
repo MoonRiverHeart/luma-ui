@@ -22,12 +22,7 @@ case "$1" in
     ios)
         rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
         mobile/ios/build.sh
-        cd mobile/ios
-        xcodebuild -scheme LumaUI -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/luma" CODE_SIGNING_ALLOWED=NO build
-        xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -target arm64-apple-ios15.0-simulator \
-            -I "$RUNNER_TEMP/luma/Build/Products/Release-iphonesimulator" \
-            -I LumaCore.xcframework/ios-arm64_x86_64-simulator/Headers Example/LumaDemoApp.swift
+        mobile/ios/package-app.sh
         ;;
     harmonyos)
         rustup target add aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos

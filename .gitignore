@@ -17,3 +17,4 @@
 *.mobileprovision
 *.p7b
 /mobile/ios/Sources/LumaUI/OFL.txt
+/mobile/ios/Example/LumaDemo.xcodeproj/project.xcworkspace/
