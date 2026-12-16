@@ -9,8 +9,14 @@ case "$1" in
         ;;
     android)
         rustup target add aarch64-linux-android x86_64-linux-android
-        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
-        sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.3.13750724'
+        export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.3.13750724}"
+        if [[ ! -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" ||
+              ! -f "${ANDROID_PLATFORM_JAR:-$ANDROID_HOME/platforms/android-36/android.jar}" ||
+              ! -x "${ANDROID_BUILD_TOOLS:-$ANDROID_HOME/build-tools/36.0.0}/aapt2" ]]; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+                'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.3.13750724'
+        fi
         mobile/android/build.sh
         ;;
     ios)
