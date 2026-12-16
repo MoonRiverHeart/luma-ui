@@ -1,3 +1,21 @@
+# Luma UI v0.1.1
+
+2026-12-16
+
+本版由 GitHub Actions 构建。桌面包中有两个程序，`gallery` 展示基础控件，`player` 是本地音乐播放器。Windows 上运行对应的 `.exe`。
+
+| 文件名后缀 | 内容 |
+| --- | --- |
+| `linux-x86_64.zip`、`windows-x86_64.zip`、`macos-arm64.zip` | Linux、Windows、Apple 芯片 Mac 的桌面程序。未做商业代码签名或公证。 |
+| `android.apk` | ARM64 和 x86_64 示例，使用本次构建生成的临时演示签名。覆盖旧版时可能需要先卸载。 |
+| `ios.zip` | 本地 Swift Package，含 XCFramework、UIKit 组件和 SwiftUI 示例。 |
+| `harmonyos.zip` | 含预编译原生库的 DevEco Studio 工程，签名需自行配置。 |
+| `openharmony-unsigned.hap` | OpenHarmony API 15 未签名应用。 |
+| `source.zip` | 从发布提交导出的完整源码。 |
+| `SHA256SUMS` | 八个附件的 SHA-256 校验值。 |
+
+移动端示例呈现风景画布和触摸控件。CI 负责构建和静态检查，没有运行真机测试。
+
 # Luma UI v0.1.0
 
 2026-12-16

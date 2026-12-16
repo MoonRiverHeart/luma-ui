@@ -1,5 +1,7 @@
 # Luma UI
 
+[![Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) · [下载最新版本](https://github.com/MoonRiverHeart/luma-ui/releases/latest)
+
 用 Rust 写的轻量即时模式 UI。桌面窗口和移动端视图共用一套控件、布局和绘制代码。状态保存在普通 Rust 变量里，控件接收可变引用，按钮在触发时返回 `true`。
 
 ![Luma UI 浅色预览](docs/preview.png)
@@ -12,10 +14,10 @@
 
 <img src="docs/android.png" alt="竖屏浅色界面" width="22%"> <img src="docs/android-wide.png" alt="横屏深色界面" width="73%">
 
-| 平台 | 入口 | v0.1.0 验证情况 |
+| 平台 | 入口 | 验证范围 |
 | --- | --- | --- |
 | Android 7.0+ | [Java View 和 JNI](mobile/android) | 双架构 APK，已在 x86_64 模拟器验证交互和旋转 |
-| iOS 15+ | [UIKit 和 SwiftUI](mobile/ios) | 已构建真机和模拟器 XCFramework，未在 Xcode 运行 |
+| iOS 15+ | [UIKit 和 SwiftUI](mobile/ios) | 构建真机和模拟器 XCFramework，在 CI 中编译 UIKit 并检查 SwiftUI 示例，未做真机测试 |
 | HarmonyOS NEXT | [ArkUI 和 N-API](mobile/harmony) | 提供 DevEco 工程，已用 OpenHarmony API 15 编译未签名 HAP，未上机 |
 
 [构建和嵌入指南](mobile/README.md)包含各平台的工具链、命令和限制。移动端目前演示基础控件，音乐播放器使用桌面音频和文件对话框。
@@ -95,6 +97,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `tiny-skia` 负责 CPU 矢量绘制，`fontdb` 和 `ab_glyph` 负责系统字体匹配和字形栅格化。框架复用帧缓冲并缓存字形。示例还缓存了山林、天空遮罩和光源。
 - 只需要离屏绘制时，可以禁用默认的 `desktop` 特性。创建 `Context` 和 `Pixmap`，通过 `event` 传入事件，调用 `render` 绘制。返回 `true` 表示需要再绘制一帧。
 - 桌面入口使用单窗口，移动端通过 `MobileSurface` 嵌入原生视图。焦点按可交互控件的调用顺序识别，动态增删控件时需留意顺序。文本支持单行编辑，按 Unicode 码位移动光标，尚未实现复杂文字塑形、剪贴板和多行编辑。
+
+## GitHub Actions 构建与发布
+
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。桌面包包含 `gallery` 和 `player`。
+
+1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。完成后从运行页面下载 `release-vX.Y.Z` 附件。
+2. **准备版本**。同步两个 Cargo 清单、锁文件、Android 和鸿蒙的版本号，递增两个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
+3. **发布**。从 `main` 手动运行并勾选 `publish`，全部检查通过后创建对应标签和正式版。也可以直接推送匹配版本的 `vX.Y.Z` 标签触发发布，两种方式任选其一。已有版本不会被覆盖。
+
+发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供开发包，OpenHarmony 提供未签名 HAP。下载同一版本的八个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
 
 ## 验证
 

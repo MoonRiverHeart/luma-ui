@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.luma.demo" android:versionCode="1" android:versionName="0.1.0">
+    package="dev.luma.demo" android:versionCode="2" android:versionName="0.1.1">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:label="Luma UI" android:allowBackup="false">
