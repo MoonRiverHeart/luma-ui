@@ -210,7 +210,7 @@ impl Ui<'_> {
         self.paint.bounds()
     }
 
-    /// Centered content area, eased on large size jumps. Use bounds() for backgrounds.
+    /// Safe content area on mobile, eased layout on desktop. Use bounds() for backgrounds.
     pub fn content_bounds(&self) -> Rect {
         self.content
     }

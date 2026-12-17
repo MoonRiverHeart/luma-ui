@@ -1,3 +1,13 @@
+# Luma UI v0.1.3
+
+2026-12-17
+
+- Android、iOS 和鸿蒙示例默认全屏绘制，背景延伸到屏幕四边，控件避开刘海、挖孔和系统保留区。Android 可从屏幕边缘滑出系统栏。
+- 移除风景画布的高度上限。长屏竖放时，风景会随屏幕增高，设置面板贴近底部。横放时两个面板等高。
+- 新增 `MobileSurface::set_safe_insets` 和 `luma_set_safe_insets`。宿主用物理像素传入安全区边距，绘制和触摸共用完整视图的坐标系。
+
+Android 安装包使用临时测试签名。如遇签名冲突，请先卸载旧版示例。iOS 可下载 Apple 芯片 Mac 的模拟器包。真机 IPA 和 OpenHarmony API 15 HAP 需要自行签名。HarmonyOS NEXT 用户可下载工程包，在 DevEco Studio 中配置签名。
+
 # Luma UI v0.1.2
 
 2026-12-16

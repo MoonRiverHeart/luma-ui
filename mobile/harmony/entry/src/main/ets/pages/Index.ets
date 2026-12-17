@@ -1,4 +1,5 @@
 import { image } from '@kit.ImageKit';
+import { window } from '@kit.ArkUI';
 import luma from 'libluma.so';
 
 @Entry
@@ -10,12 +11,38 @@ struct Index {
   private h: number = 0;
   private timer: number = -1;
   private visible: boolean = true;
+  private host: window.Window | undefined = undefined;
+  private onAvoidArea = (): void => {
+    this.updateInsets();
+    this.draw();
+  };
+
+  private updateInsets(): void {
+    const host = this.host;
+    if (!host) return;
+    const cutout = host.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+    const bars = host.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+    const nav = host.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+    luma.safeInsets(this.viewId,
+      Math.max(cutout.leftRect.width, bars.leftRect.width),
+      Math.max(cutout.topRect.height, bars.topRect.height),
+      Math.max(cutout.rightRect.width, bars.rightRect.width),
+      Math.max(cutout.bottomRect.height, bars.bottomRect.height, nav.bottomRect.height));
+  }
 
   aboutToAppear(): void {
     this.viewId = luma.create();
+    const name = this.getUIContext().getWindowName();
+    if (name) {
+      this.host = window.findWindow(name);
+      this.host.on('avoidAreaChange', this.onAvoidArea);
+      this.updateInsets();
+    }
   }
 
   aboutToDisappear(): void {
+    this.host?.off('avoidAreaChange', this.onAvoidArea);
+    this.host = undefined;
     this.onPageHide();
     luma.destroy(this.viewId);
     this.viewId = 0;
@@ -73,9 +100,11 @@ struct Index {
       }
     }
     .width('100%').height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
     .onAreaChange((_previous: Area, current: Area) => {
       this.w = Math.round(vp2px(Number(current.width)));
       this.h = Math.round(vp2px(Number(current.height)));
+      this.updateInsets();
       this.draw();
     })
     .onTouch((event: TouchEvent) => this.dispatch(event))

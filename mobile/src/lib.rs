@@ -58,6 +58,11 @@ pub extern "C" fn luma_suspend(id: u32) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn luma_set_safe_insets(id: u32, left: u32, top: u32, right: u32, bottom: u32) {
+    with_view(id, |v| v.surface.set_safe_insets(left, top, right, bottom));
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn luma_render(id: u32, width: u32, height: u32, scale: f32) -> *const u8 {
     with_view(id, |v| {
         v.surface

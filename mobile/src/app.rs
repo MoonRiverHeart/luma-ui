@@ -31,17 +31,17 @@ impl App {
 
     pub fn show(&mut self, ui: &mut Ui) {
         ui.dark_mode(self.night);
-        let b = ui.bounds();
+        let b = ui.content_bounds();
         let wide = b.w >= 570. && b.w > b.h;
         let width = (b.w - 32.).min(if wide { 960. } else { 490. });
-        let x = (b.w - width) / 2.;
+        let x = b.x + (b.w - width) / 2.;
         let t = ui.theme;
         if width < 244. || b.h < 235. {
             ui.paint
                 .text(b, "Luma UI", Text::new(22., t.accent).bold().center());
             return;
         }
-        let top = if b.h < 350. { 6. } else { 15. };
+        let top = b.y + if b.h < 350. || b.y > 0. { 6. } else { 12. };
         let logo = Rect::new(x, top, 34., 34.);
         ui.paint.rounded(logo, 10., t.accent);
         ui.paint.line(
@@ -72,22 +72,23 @@ impl App {
         });
 
         let y = top + if b.h < 350. { 42. } else { 54. };
-        let room = b.h - y - 14.;
+        let bottom = b.bottom().min(ui.bounds().bottom() - 12.);
+        let room = bottom - y;
         let (art, controls) = if wide {
             let w = (width * 0.47).min(385.);
-            let h = room.min(465.);
-            let start = y + (room - h) * 0.5;
             (
-                Rect::new(x, start, width - w - 16., h),
-                Rect::new(x + width - w, start, w, h),
+                Rect::new(x, y, width - w - 16., room),
+                Rect::new(x + width - w, y, w, room),
             )
         } else {
             let gap = if room < 484. { 10. } else { 18. };
             let h = (room * 0.48).clamp(246., 358.).min(room);
-            let scene = (room - h - gap).clamp(0., 420.);
+            // Let the landscape absorb the extra height on tall phones.
+            let scene = (room - h - gap).max(0.);
+            let panel_y = if scene > 30. { bottom - h } else { y };
             (
                 Rect::new(x, y, width, scene),
-                Rect::new(x, y + scene + gap, width, h),
+                Rect::new(x, panel_y, width, bottom - panel_y),
             )
         };
         self.settings(ui, controls);
@@ -179,6 +180,30 @@ impl App {
                 label,
                 Text::new(26., 0xffffff).bold(),
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use luma_ui::{Context, MobileSurface};
+
+    #[test]
+    fn tall_and_wide_previews_use_the_full_available_height() {
+        for (width, height, top, bottom, preview_height) in [
+            (400, 960, 0, 0, 506),
+            (400, 960, 48, 34, 442),
+            (950, 620, 0, 0, 542),
+        ] {
+            let font = include_bytes!("../assets/LumaSubset.ttf");
+            let mut surface = MobileSurface::new(Context::with_font(font.to_vec()).unwrap());
+            surface.set_safe_insets(0, top, 0, bottom);
+            let mut app = App::default();
+            surface
+                .render(width, height, 1., |ui| app.show(ui))
+                .unwrap();
+            assert_eq!(app.layer.unwrap().scene.size[1], preview_height);
         }
     }
 }

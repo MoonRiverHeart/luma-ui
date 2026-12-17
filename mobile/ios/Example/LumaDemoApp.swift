@@ -9,6 +9,14 @@ struct Gallery: UIViewRepresentable {
 @main
 struct LumaDemoApp: App {
     var body: some Scene {
-        WindowGroup { Gallery() }
+        WindowGroup {
+            if #available(iOS 16.0, *) {
+                Gallery().ignoresSafeArea(.container)
+                    .statusBarHidden(true)
+                    .persistentSystemOverlays(.hidden)
+            } else {
+                Gallery().ignoresSafeArea(.container).statusBar(hidden: true)
+            }
+        }
     }
 }

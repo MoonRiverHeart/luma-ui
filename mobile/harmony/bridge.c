@@ -37,6 +37,14 @@ static napi_value suspend_view(napi_env env, napi_callback_info info) {
     return NULL;
 }
 
+static napi_value safe_insets(napi_env env, napi_callback_info info) {
+    uint32_t args[5];
+    if (arguments(env, info, 5, 5, args, NULL)) {
+        luma_set_safe_insets(args[0], args[1], args[2], args[3], args[4]);
+    }
+    return NULL;
+}
+
 static napi_value delay(napi_env env, napi_callback_info info) {
     uint32_t view;
     return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_delay(view) : -1);
@@ -68,6 +76,7 @@ static napi_value init(napi_env env, napi_value exports) {
         {"create", 0, create, 0, 0, 0, napi_default, 0},
         {"destroy", 0, destroy, 0, 0, 0, napi_default, 0},
         {"suspend", 0, suspend_view, 0, 0, 0, napi_default, 0},
+        {"safeInsets", 0, safe_insets, 0, 0, 0, napi_default, 0},
         {"touch", 0, touch, 0, 0, 0, napi_default, 0},
         {"render", 0, render, 0, 0, 0, napi_default, 0},
         {"delay", 0, delay, 0, 0, 0, napi_default, 0},

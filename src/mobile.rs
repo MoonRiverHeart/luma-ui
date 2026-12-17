@@ -1,4 +1,4 @@
-use crate::{Context, Event, Pixmap, TouchPhase, Ui};
+use crate::{Context, Event, Pixmap, Rect, TouchPhase, Ui};
 use std::time::Duration;
 
 /// A reusable RGBA8 surface for a native view. Host coordinates and sizes
@@ -6,6 +6,7 @@ use std::time::Duration;
 pub struct MobileSurface {
     context: Context,
     pixels: Option<Pixmap>,
+    insets: [u32; 4],
     scale: f32,
     wake: Option<Duration>,
 }
@@ -15,8 +16,20 @@ impl MobileSurface {
         Self {
             context,
             pixels: None,
+            insets: [0; 4],
             scale: 1.,
             wake: None,
+        }
+    }
+
+    /// Distances from the view edges to unobstructed content, in physical pixels.
+    /// The background and touch coordinates always use the entire view.
+    pub fn set_safe_insets(&mut self, left: u32, top: u32, right: u32, bottom: u32) {
+        let insets = [left, top, right, bottom];
+        if self.insets != insets {
+            self.insets = insets;
+            self.context.input = Default::default();
+            self.wake = Some(Duration::ZERO);
         }
     }
 
@@ -82,7 +95,18 @@ impl MobileSurface {
             self.scale = scale;
         }
         let pixels = crate::resize_buffer(&mut self.pixels, width, height)?;
-        self.wake = if self.context.render(pixels, scale, view) {
+        let [left, top, right, bottom] = self.insets;
+        let safe = Rect::new(
+            left.min(width) as f32 / scale,
+            top.min(height) as f32 / scale,
+            width.saturating_sub(left).saturating_sub(right) as f32 / scale,
+            height.saturating_sub(top).saturating_sub(bottom) as f32 / scale,
+        );
+        self.wake = if self.context.render(pixels, scale, |ui| {
+            ui.content = safe;
+            ui.area = safe.inset(20.);
+            view(ui);
+        }) {
             Some(Duration::ZERO)
         } else {
             self.context.redraw_after()

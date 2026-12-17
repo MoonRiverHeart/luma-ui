@@ -9,7 +9,9 @@ extern "C" {
 uint32_t luma_create(void);
 void luma_destroy(uint32_t view);
 void luma_suspend(uint32_t view);
-// Pixel sizes exclude system bars. Copy width*height*4 bytes before the next
+// Insets are physical pixels relative to the view. Update when safe areas change.
+void luma_set_safe_insets(uint32_t view, uint32_t left, uint32_t top, uint32_t right, uint32_t bottom);
+// Render the entire view, including system bar regions. Copy width*height*4 bytes before the next
 // render, suspend or destroy. The buffer is premultiplied RGBA8, row-major.
 const uint8_t* luma_render(uint32_t view, uint32_t width, uint32_t height, float density);
 // Time in milliseconds to the next frame. -1 sleeps until input or resize.

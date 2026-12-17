@@ -10,7 +10,7 @@
 
 ## Android、iOS 和鸿蒙
 
-移动端示例共用 [Rust 界面](mobile/src/app.rs)。竖屏时设置面板位于画布下方，横屏时两者并排。可以切换晨曦、黄昏、月夜，拖动滑块调整光源高度。下图来自 Android 15 模拟器。
+移动端示例共用 [Rust 界面](mobile/src/app.rs)。背景铺满屏幕，控件避开刘海和挖孔。竖屏时，风景画布随屏幕增高，设置面板靠近底部。横屏时，两者并排显示。可以切换晨曦、黄昏、月夜，拖动滑块调整光源高度。下图来自 Android 15 模拟器。
 
 <img src="docs/android.png" alt="竖屏浅色界面" width="22%"> <img src="docs/android-wide.png" alt="横屏深色界面" width="73%">
 

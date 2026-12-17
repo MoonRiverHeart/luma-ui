@@ -1,7 +1,7 @@
 import UIKit
 import LumaCore
 
-/// Place this view inside the safe area. UIKit forwards only the primary touch.
+/// The full view is painted. Controls respect the window's safe area.
 public final class LumaView: UIView {
     private let handle = luma_create()
     private var wake: DispatchWorkItem?
@@ -38,13 +38,31 @@ public final class LumaView: UIView {
         if window == nil { suspendView() } else { resumeView() }
     }
 
+    public override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsDisplay()
+    }
+
+    private func updateInsets(_ scale: CGFloat) {
+        var safe = bounds.inset(by: safeAreaInsets)
+        // SwiftUI can zero the view's own insets when ignoring safe areas.
+        if let window, !window.safeAreaLayoutGuide.layoutFrame.isEmpty {
+            safe = safe.intersection(convert(window.safeAreaLayoutGuide.layoutFrame, from: window))
+        }
+        guard !safe.isEmpty else { return }
+        func px(_ distance: CGFloat) -> UInt32 { UInt32(ceil(max(0, distance) * scale)) }
+        luma_set_safe_insets(handle, px(safe.minX - bounds.minX), px(safe.minY - bounds.minY),
+                             px(bounds.maxX - safe.maxX), px(bounds.maxY - safe.maxY))
+    }
+
     public override func draw(_ rect: CGRect) {
         wake?.cancel()
         let scale = contentScaleFactor
         let w = Int((bounds.width * scale).rounded())
         let h = Int((bounds.height * scale).rounded())
-        guard w > 0, h > 0, w <= 16384, h <= 16384,
-              let ptr = luma_render(handle, UInt32(w), UInt32(h), Float(scale)) else { return }
+        guard w > 0, h > 0, w <= 16384, h <= 16384 else { return }
+        updateInsets(scale)
+        guard let ptr = luma_render(handle, UInt32(w), UInt32(h), Float(scale)) else { return }
 
         // UIKit may retain the image after draw returns. Snapshot the Rust buffer.
         let data = Data(bytes: ptr, count: w * h * 4) as CFData

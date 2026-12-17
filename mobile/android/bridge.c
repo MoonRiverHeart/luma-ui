@@ -8,6 +8,10 @@
 JNIEXPORT jint JNICALL JNI(create)(JNIEnv *env, jclass cls) { return luma_create(); }
 JNIEXPORT void JNICALL JNI(destroy)(JNIEnv *env, jclass cls, jint v) { luma_destroy(v); }
 JNIEXPORT void JNICALL JNI(suspend)(JNIEnv *env, jclass cls, jint v) { luma_suspend(v); }
+JNIEXPORT void JNICALL JNI(safeInsets)(JNIEnv *env, jclass cls, jint v, jint left,
+                                        jint top, jint right, jint bottom) {
+    luma_set_safe_insets(v, left, top, right, bottom);
+}
 
 JNIEXPORT jboolean JNICALL JNI(touch)(JNIEnv *env, jclass cls, jint view, jint phase,
                                       jint id, jfloat x, jfloat y) {

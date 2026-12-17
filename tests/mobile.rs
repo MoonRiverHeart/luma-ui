@@ -11,6 +11,54 @@ fn tap_target(ui: &mut Ui) -> bool {
 }
 
 #[test]
+fn safe_insets_move_controls_but_preserve_the_frame_and_touch_origin() {
+    let mut s = surface();
+    s.set_safe_insets(24, 80, 16, 40);
+    let draw = |s: &mut MobileSurface| {
+        let mut clicked = false;
+        let frame = s
+            .render(720, 1440, 2., |ui| {
+                let safe = Rect::new(12., 40., 340., 660.);
+                assert_eq!(ui.bounds(), Rect::new(0., 0., 360., 720.));
+                assert_eq!(ui.content_bounds(), safe);
+                assert_eq!(ui.available(), safe.inset(20.));
+                ui.clear(0x123456);
+                let rect = ui.take(44.);
+                clicked = ui.clickable(rect, |_, _, _| {});
+            })
+            .unwrap();
+        assert_eq!(frame.len(), 720 * 1440 * 4);
+        assert_eq!(&frame[..4], &[0x12, 0x34, 0x56, 255]);
+        assert_eq!(&frame[frame.len() - 4..], &frame[..4]);
+        clicked
+    };
+    assert!(!draw(&mut s));
+    assert!(s.touch(1, Start, 100., 164.));
+    // An unchanged native inset report during a gesture must preserve capture.
+    s.set_safe_insets(24, 80, 16, 40);
+    assert!(s.touch(1, End, 100., 164.));
+    assert!(draw(&mut s));
+    assert!(s.touch(2, Start, 100., 164.));
+    s.set_safe_insets(0, 0, 0, 0);
+    assert_eq!(s.redraw_after(), Some(Duration::ZERO));
+    assert!(!s.touch(2, End, 100., 164.));
+    s.render(720, 1440, 2., |ui| {
+        assert_eq!(ui.content_bounds(), ui.bounds())
+    })
+    .unwrap();
+}
+
+#[test]
+fn stale_insets_after_rotation_cannot_underflow() {
+    let mut s = surface();
+    s.set_safe_insets(u32::MAX, 120, 40, u32::MAX);
+    s.render(140, 80, 2., |ui| {
+        assert_eq!(ui.content_bounds(), Rect::new(70., 40., 0., 0.));
+    })
+    .unwrap();
+}
+
+#[test]
 fn physical_touch_expands_small_controls_and_ignores_the_second_finger() {
     let mut s = surface();
     let draw = |s: &mut MobileSurface| {

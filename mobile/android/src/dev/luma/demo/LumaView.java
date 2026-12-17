@@ -5,6 +5,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.os.Build;
+import android.view.DisplayCutout;
+import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.MotionEvent;
 import android.view.View;
@@ -14,6 +16,7 @@ public final class LumaView extends View {
     private static native int create();
     private static native void destroy(int view);
     private static native void suspend(int view);
+    private static native void safeInsets(int view, int left, int top, int right, int bottom);
     private static native int render(int view, Bitmap bitmap, float density);
     private static native boolean touch(int view, int phase, int id, float x, float y);
     private int handle;
@@ -26,6 +29,27 @@ public final class LumaView extends View {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         handle = create();
+        requestApplyInsets();
+    }
+
+    @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Gesture insets include the full height of a hidden three-button bar.
+            // Reserve only visible bars and the physical cutout.
+            android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.systemBars());
+            safeInsets(handle, safe.left, safe.top, safe.right, safe.bottom);
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            DisplayCutout cutout = insets.getDisplayCutout();
+            if (cutout == null) {
+                safeInsets(handle, 0, 0, 0, 0);
+            } else {
+                safeInsets(handle, cutout.getSafeInsetLeft(), cutout.getSafeInsetTop(),
+                        cutout.getSafeInsetRight(), cutout.getSafeInsetBottom());
+            }
+        }
+        invalidate();
+        return insets;
     }
 
     void suspend() {
@@ -51,14 +75,15 @@ public final class LumaView extends View {
         int surface = pixels.getPixel(0, 0);
         if (surface != background) {
             background = surface;
-            if (getParent() instanceof View) ((View) getParent()).setBackgroundColor(surface);
             boolean light = Color.red(surface) > 128;
             if (Build.VERSION.SDK_INT >= 30 && getWindowInsetsController() != null) {
                 int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                 getWindowInsetsController().setSystemBarsAppearance(light ? bars : 0, bars);
             } else {
-                setSystemUiVisibility(light ? SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
+                int flags = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) flags |= SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                setSystemUiVisibility((getSystemUiVisibility() & ~flags) | (light ? flags : 0));
             }
         }
         canvas.drawBitmap(pixels, 0, 0, null);
