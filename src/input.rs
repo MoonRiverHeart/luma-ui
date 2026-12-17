@@ -56,6 +56,7 @@ pub(crate) enum Kind {
 
 #[derive(Default)]
 pub(crate) struct Input {
+    pub bars: crate::Scrollbars,
     hits: Vec<(Rect, Kind)>,
     pointer: Option<[f32; 2]>,
     finger: Option<u64>,
@@ -165,6 +166,7 @@ impl Input {
                         self.event(Event::Up);
                     }
                     TouchPhase::Cancel => {
+                        self.bars.cancel();
                         self.active = None;
                         self.drag = None;
                     }
@@ -177,12 +179,16 @@ impl Input {
             Event::Move(x, y) => {
                 let old = self.hit();
                 self.pointer = Some([x, y]);
-                return self.drag_to_pointer() || old != self.hit();
+                return self.bars.motion(y) || self.drag_to_pointer() || old != self.hit();
             }
             Event::Leave => {
                 self.pointer = None;
             }
             Event::Down => {
+                if self.pointer.is_some_and(|p| self.bars.press(p)) {
+                    self.active = None;
+                    return true;
+                }
                 self.active = self.hit();
                 self.focus(self.active, false);
                 if let Some(i) = self.active
@@ -193,6 +199,12 @@ impl Input {
                 self.drag_to_pointer();
             }
             Event::Up => {
+                if self.bars.dragging() {
+                    if let Some([_, y]) = self.pointer {
+                        self.bars.motion(y);
+                    }
+                    return self.bars.release();
+                }
                 self.drag_to_pointer();
                 if let Some(i) = self.active.take()
                     && Some(i) == self.hit()
@@ -202,6 +214,7 @@ impl Input {
                 }
             }
             Event::Blur => {
+                self.bars.cancel();
                 self.finger = None;
                 self.drag = None;
                 self.active = None;
@@ -248,6 +261,7 @@ impl Input {
     }
 
     pub fn begin(&mut self) {
+        self.bars.begin(self.pointer.unwrap_or([f32::NAN; 2]));
         self.hits.clear();
         self.shortcuts.clear();
         self.delay = None;

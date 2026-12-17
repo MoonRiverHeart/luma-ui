@@ -1,20 +1,30 @@
 //! A small, immediate-mode UI. Application state lives in your closure.
 #![forbid(unsafe_code)]
 
+mod color;
 #[cfg(feature = "desktop")]
 mod desktop;
 mod input;
+mod list;
 mod mobile;
 mod motion;
 mod paint;
+#[cfg(feature = "rich-text")]
+pub mod rich;
+mod scrollbar;
 mod text;
+mod timeline;
 mod widgets;
 
+pub use color::parse_hex;
 #[cfg(feature = "desktop")]
 pub use desktop::Window;
 pub use input::{Event, Key, TouchPhase};
+pub use list::{FoldHeader, StickyList, StickyWindow};
 pub use mobile::MobileSurface;
 pub use paint::{Color, Painter, Rect, Text};
+pub use scrollbar::{ScrollTrack, Scrollbars};
+pub use timeline::{HoverDelay, TimelineItem, TimelineResponse};
 pub use tiny_skia::Pixmap;
 
 use input::Input;
@@ -175,6 +185,10 @@ impl Context {
         };
         ui.clear(theme.background);
         view(&mut ui);
+        // Register last so rows beneath a thumb cannot receive the click.
+        let mut bars = std::mem::take(&mut ui.input.bars);
+        bars.paint(&mut ui);
+        ui.input.bars = bars;
         self.motion.end();
         self.input.end()
     }

@@ -84,12 +84,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | --- | --- |
 | 文字与按钮 | `label`、`heading`、`text`、`button`、`icon_button` |
 | 表单 | `input`、`checkbox`、`switch`、`slider`、`segmented` |
+| 配色 | `color_picker`、`color_picker_with`、`color_swatch`、`parse_hex` |
+| 列表 | `scroll_list`、`scroll_position`、`StickyList`、`fold_header` |
+| 时间线 | `timeline_item`、`timeline_card`、`HoverDelay` |
+| 控件动效与窗口边框 | `control_motion`、`set_control_animations`、`window_frame` |
 | 布局 | `row`、`panel`、`at`、`take`、`space`、`separator` |
 | 自定义控件 | 用 `ui.take(高度)` 预留位置，用 `ui.clickable` 处理点击，用 `ui.paint` 绘制 |
 | 主题 | 替换 `ui.theme`，用 `ui.clear(ui.theme.background)` 更新背景 |
 | 窗口交互 | `ui.shortcut`、`ui.dropped_files`、`ui.scroll_delta`、`ui.request_redraw_after` |
 
 用 Tab 或 Shift + Tab 切换焦点，Enter 或空格触发按钮，方向键调整滑块。输入框支持输入法预编辑和提交、左右移动、Home、End、删除及 Ctrl / Cmd + A 全选。
+
+## 分组列表和富文本
+
+[任务记录示例](examples/activity.rs)把时间线、可拖动滚动条、吸顶分组、关键词高亮和配色盘组合在同一个窗口里。
+
+```sh
+cargo run --locked --example activity --features rich-text
+```
+
+- 普通窗口直接调用 `ui.scroll_list`，传入首行、总行数和可见行数。自定义窗口可用 `Scrollbars` 优先捕获鼠标拖动。每帧在布局前调用 `begin`，在内容上方调用 `paint`。
+- 用 `StickyList` 包装筛选和折叠后的行索引。将 `capacity()` 传给滚动条，绘制 `window()` 返回的可选标题和可见切片。折叠状态由应用按分组 ID 保存。
+- `rich-text` 为可选功能，支持关闭默认桌面依赖。用 `rich::ranges` 按显示列换行，保留中文、组合字符和表情的字素边界。每个逻辑行只需匹配一次关键词和正则搜索，所有样式区间都使用原文 UTF-8 字节偏移。
+- `RichText::draw` 按基础样式、语法区间、关键词、搜索底色的顺序绘制。可直接填写 `syntax` 并跳过关键词匹配来保留原始格式。跨帧复用 `Mono` 字形缓存，应用通过 `SymbolFont` 补充私用区图标。
+- `ui.control_motion` 为自绘控件提供悬停和按下的过渡值，状态按窗口和位置隔离。`ui.window_frame` 在客户区内绘制像素对齐的边框，不占用布局空间。
 
 ## 动画和窗口缩放
 
