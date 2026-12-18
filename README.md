@@ -35,7 +35,7 @@ cargo run --locked --features snapshot --example workbench -- --snapshot workben
 
 [FontStack](src/font_stack.rs) 管理主字体、后备字体和字形栅格化。默认输出单通道遮罩，启用 `color-glyphs` 还可以读取彩色字形。宿主负责图集打包和纹理上传。
 
-实现 [FontMetrics](src/typography.rs) 后，将文字、度量和 `LayoutOptions` 交给 `TextLayout`。测量、换行、对齐、选区和光标命中共用同一组字素边界。输入使用 UTF-8 字节索引。当前实现逐字符取字形，复杂文字塑形和双向排版尚未覆盖。
+实现 [FontMetrics](src/typography.rs) 后，将文字、度量和 `LayoutOptions` 交给 `TextLayout`。测量、换行、对齐、选区和光标命中共用同一组字素边界。光标使用字素索引，每个字素另有原文的 UTF-8 字节范围。当前实现逐字符取字形，复杂文字塑形和双向排版尚未覆盖。
 
 频繁出现的短标签可以通过 [TextCache](src/text_cache.rs) 复用布局。构造时指定容量，超过 256 字节的文本直接排版。字体、度量或图集坐标改变时调用 `clear()`。用法见[无窗口测试](tests/typography.rs)。
 
