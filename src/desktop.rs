@@ -140,6 +140,7 @@ impl Screen {
             Some(Kind::Edit) => CursorIcon::Text,
             Some(Kind::Slider) => CursorIcon::EwResize,
             Some(Kind::Button) => CursorIcon::Pointer,
+            Some(Kind::Drag) => CursorIcon::Grab,
             None => CursorIcon::Default,
         };
         if self.cursor != cursor {

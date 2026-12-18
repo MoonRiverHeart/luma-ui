@@ -8,6 +8,26 @@
 
 [查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
 
+## 可组合的工作台
+
+[工作台示例](examples/workbench.rs)把场景树、分栏、标签和属性检查器组合起来。选中天体后，可以改名、移动、调整半径、切换材质，也可以拖动分栏或在场景和线框之间切换。
+
+![Luma 工作台](docs/workbench.png)
+
+```sh
+cargo run --locked --release --example workbench
+cargo run --locked --features snapshot --example workbench -- --snapshot workbench.png
+```
+
+| 模块 | 即时模式入口 | 自绘宿主可直接使用的行为 |
+| --- | --- | --- |
+| [tree](src/tree.rs) | `Ui::tree` | 用稳定键管理层级、展开和标记，按可见顺序取范围，布局时仅生成视口内的行 |
+| [dock](src/dock.rs) | `Ui::dock_split`、`Ui::dock_tabs` | 分栏约束、拖拽捕获、重排和跨标签组移动，内容按 ID 由应用持有 |
+| [workspace](src/workspace.rs) | `Fold::apply` | 分开保存展开比例与折叠状态，计算投放目标和浮窗边界 |
+| [inspector](src/inspector.rs) | `Ui::property`、`Ui::inspector` | 字段类型、分量排列、只读状态和数字校验，编辑草稿与已提交值分离 |
+
+这些模块可以关闭默认功能使用。应用负责模型的生命周期和业务操作，例如将一次有效的属性变更写入撤销栈。跨标签组移动时请为每个内容页提供唯一、稳定的键。分栏、树和绘制接口都使用逻辑坐标，宿主在输入与绘制边界处理缩放。
+
 ## Android、iOS 和鸿蒙
 
 移动端示例共用 [Rust 界面](mobile/src/app.rs)。背景铺满屏幕，控件避开刘海和挖孔。竖屏时，风景画布随屏幕增高，设置面板靠近底部。横屏时，两者并排显示。可以切换晨曦、黄昏、月夜，拖动滑块调整光源高度。下图来自 Android 15 模拟器。

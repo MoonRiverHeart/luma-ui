@@ -51,3 +51,7 @@ required-features = ["player"]
 [[example]]
 name = "activity"
 required-features = ["desktop", "rich-text"]
+
+[[example]]
+name = "workbench"
+required-features = ["desktop"]

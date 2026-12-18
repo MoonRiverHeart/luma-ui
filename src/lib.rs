@@ -5,7 +5,9 @@ mod color;
 pub mod controls;
 #[cfg(feature = "desktop")]
 mod desktop;
+pub mod dock;
 mod input;
+pub mod inspector;
 mod list;
 mod mobile;
 mod motion;
@@ -15,7 +17,9 @@ pub mod rich;
 mod scrollbar;
 mod text;
 mod timeline;
+pub mod tree;
 mod widgets;
+pub mod workspace;
 
 pub use color::parse_hex;
 #[cfg(feature = "desktop")]

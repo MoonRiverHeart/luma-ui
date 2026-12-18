@@ -1,4 +1,4 @@
-use crate::Rect;
+use crate::{Rect, dock::Drag};
 use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,6 +51,7 @@ pub enum TouchPhase {
 pub(crate) enum Kind {
     Button,
     Slider,
+    Drag,
     Edit,
 }
 
@@ -58,7 +59,8 @@ pub(crate) enum Kind {
 pub(crate) struct Input {
     pub bars: crate::Scrollbars,
     hits: Vec<(Rect, Kind)>,
-    pointer: Option<[f32; 2]>,
+    pub pointer: Option<[f32; 2]>,
+    pub drags: Vec<(usize, Drag)>,
     finger: Option<u64>,
     active: Option<usize>,
     focus: Option<usize>,
@@ -137,6 +139,17 @@ impl Input {
         self.focus = id;
     }
 
+    // 记录两次绘制之间的完整拖动，释放点即使移出起始区域也交给原控件。
+    fn push_drag(&mut self, event: Drag) -> bool {
+        if let Some(id) = self.active
+            && self.hits[id].1 == Kind::Drag
+        {
+            self.drags.push((id, event));
+            return true;
+        }
+        false
+    }
+
     fn drag_to_pointer(&mut self) -> bool {
         if let (Some(i), Some([x, _])) = (self.active, self.pointer)
             && self.hits[i].1 == Kind::Slider
@@ -166,6 +179,7 @@ impl Input {
                         self.event(Event::Up);
                     }
                     TouchPhase::Cancel => {
+                        self.push_drag(Drag::Cancel);
                         self.bars.cancel();
                         self.active = None;
                         self.drag = None;
@@ -179,7 +193,11 @@ impl Input {
             Event::Move(x, y) => {
                 let old = self.hit();
                 self.pointer = Some([x, y]);
-                return self.bars.motion(y) || self.drag_to_pointer() || old != self.hit();
+                return self.bars.motion(y)
+                    || self.push_drag(Drag::Move([x, y]))
+                    || self.drag_to_pointer()
+                    || old != self.hit()
+                    || old.is_some_and(|id| self.hits[id].1 == Kind::Drag);
             }
             Event::Leave => {
                 self.pointer = None;
@@ -190,6 +208,9 @@ impl Input {
                     return true;
                 }
                 self.active = self.hit();
+                if let Some(point) = self.pointer {
+                    self.push_drag(Drag::Press(point));
+                }
                 self.focus(self.active, false);
                 if let Some(i) = self.active
                     && let Some(editor) = self.editors.get_mut(&i)
@@ -206,6 +227,7 @@ impl Input {
                     return self.bars.release();
                 }
                 self.drag_to_pointer();
+                self.push_drag(self.pointer.map_or(Drag::Cancel, Drag::Release));
                 if let Some(i) = self.active.take()
                     && Some(i) == self.hit()
                     && self.hits[i].1 == Kind::Button
@@ -214,6 +236,7 @@ impl Input {
                 }
             }
             Event::Blur => {
+                self.push_drag(Drag::Cancel);
                 self.bars.cancel();
                 self.finger = None;
                 self.drag = None;
@@ -239,7 +262,8 @@ impl Input {
                     && self.focus.is_none_or(|id| {
                         !self.keyboard
                             && self.hits[id].1 != Kind::Edit
-                            && (self.hits[id].1 != Kind::Slider || key == Key::Space)
+                            && (!matches!(self.hits[id].1, Kind::Slider | Kind::Drag)
+                                || key == Key::Space)
                     }) =>
             {
                 self.pressed.push(key)
@@ -252,7 +276,7 @@ impl Input {
                     (Kind::Edit, Event::Key(Key::Enter)) => self.focus(None, false),
                     (Kind::Edit, _) => self.edits.push((i, event)),
                     (Kind::Button, Event::Key(Key::Enter | Key::Space)) => self.clicks.push(i),
-                    (Kind::Slider, Event::Key(k)) => self.keys.push((i, *k)),
+                    (Kind::Slider | Kind::Drag, Event::Key(k)) => self.keys.push((i, *k)),
                     _ => return false,
                 }
             }
@@ -297,6 +321,7 @@ impl Input {
             .retain(|id, _| Some(*id) == self.focus && self.hits[*id].1 == Kind::Edit);
         self.clicks
             .retain(|&id| id < self.hits.len() && self.hits[id].1 == Kind::Button);
+        self.drags.clear();
         self.keys.clear();
         self.files.clear();
         self.pressed.clear();
