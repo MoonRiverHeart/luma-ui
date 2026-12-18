@@ -307,6 +307,21 @@ pub struct TreeRow<K> {
     pub selected: bool,
 }
 
+/// 归一化线段图标。坐标使用 0..1 的局部范围，与字体覆盖的字符无关。
+#[derive(Clone, Copy)]
+pub struct TreeIcon<'a> {
+    pub segments: &'a [(f32, f32, f32, f32)],
+    pub color: crate::Color,
+}
+
+pub const ICON_SPACE: f32 = 22.;
+
+/// 宿主可将任意短标签放在行尾。过窄时优先留出节点名字的空间。
+pub struct TreeContent {
+    pub label: Rect,
+    pub badge: Option<Rect>,
+}
+
 impl<K> TreeRow<K> {
     pub fn disclosure(&self) -> Rect {
         Rect::new(
@@ -319,19 +334,37 @@ impl<K> TreeRow<K> {
 
     /// 绘制选择、悬停和展开标识。返回标签区域，文字由宿主绘制。
     pub fn paint(&self, p: &mut impl ControlPainter, t: Theme, hover: bool, down: bool) -> Rect {
+        self.paint_content(p, t, hover, down, None, 0.).label
+    }
+
+    /// 图标与尾注分别可选，badge_width 是尾注的文字宽度，不含内边距。
+    pub fn paint_content(
+        &self,
+        p: &mut impl ControlPainter,
+        t: Theme,
+        hover: bool,
+        down: bool,
+        icon: Option<TreeIcon<'_>>,
+        badge_width: f32,
+    ) -> TreeContent {
         let r = self.rect;
         if self.selected || hover || down {
             let amount = if down {
                 0.36
             } else if self.selected {
-                0.20
+                0.28
             } else {
                 0.10
             };
-            p.rounded(r, 4., mix(t.surface, t.accent, amount));
+            p.rounded(r, 5., mix(t.surface, t.accent, amount));
         }
         if self.selected {
-            p.rounded(Rect::new(r.x, r.y, 2_f32.min(r.w), r.h), 1., t.accent);
+            let h = (r.h - 6.).max(0.);
+            p.rounded(
+                Rect::new(r.x, r.cy() - h / 2., r.w.min(3.), h),
+                1.5,
+                t.accent,
+            );
         }
         if self.branch {
             let icon = self.disclosure();
@@ -342,10 +375,37 @@ impl<K> TreeRow<K> {
             } else {
                 [(x - d / 2., y - d), (x + d / 2., y), (x - d / 2., y + d)]
             };
-            p.line(&points, 1.6, t.muted);
+            p.line(&points, 1.6, if self.selected { t.text } else { t.muted });
+        } else if self.depth > 0 && icon.is_some() && r.w >= INDENT {
+            let x = self.disclosure().cx();
+            p.line(
+                &[(x, r.y), (x, r.bottom())],
+                1.,
+                mix(t.surface, t.border, 0.65),
+            );
         }
         let offset = r.w.min(INDENT + 4.);
-        Rect::new(r.x + offset, r.y, r.w - offset, r.h)
+        let mut label = Rect::new(r.x + offset, r.y, r.w - offset, r.h);
+        if let Some(icon) = icon.filter(|_| label.w >= ICON_SPACE + 28. && r.h >= 16.) {
+            let x = label.x - 2.;
+            let y = r.cy() - 8.;
+            let at = |u: f32, v: f32| (x + 16. * u, y + 16. * v);
+            for &(x1, y1, x2, y2) in icon.segments {
+                p.line(&[at(x1, y1), at(x2, y2)], 1.4, icon.color);
+            }
+            label.x += ICON_SPACE;
+            label.w -= ICON_SPACE;
+        }
+        let width = badge_width + 14.;
+        let badge = if badge_width > 0. && label.w >= width + 90. && r.h >= 18. {
+            let b = Rect::new(r.right() - width - 10., r.cy() - 9., width, 18.);
+            p.rounded(b, 6., if self.selected { t.surface } else { t.soft });
+            label.w = b.x - label.x - 6.;
+            Some(b)
+        } else {
+            None
+        };
+        TreeContent { label, badge }
     }
 }
 

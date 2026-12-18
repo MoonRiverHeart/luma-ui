@@ -207,6 +207,11 @@ impl<Id> Default for Tabs<Id> {
     }
 }
 
+/// 在窄标签中优先保留两个全宽字的空间。实际省略仍按宿主字体的字形测量。
+pub fn tab_text_size(label: Rect) -> f32 {
+    (label.w * 0.5).floor().clamp(12., 15.)
+}
+
 impl<Id> Tabs<Id> {
     pub fn add(&mut self, id: Id, title: impl Into<String>, closable: bool) -> usize {
         let index = self.tabs.len();
@@ -435,7 +440,8 @@ impl<Id> Tabs<Id> {
                     t.accent,
                 );
             }
-            let mut text = Rect::new(cell.x + 5., cell.y, cell.w - 10., cell.h);
+            let margin = ((cell.w - 30.) * 0.5).clamp(2., 5.);
+            let mut text = Rect::new(cell.x + margin, cell.y, cell.w - margin * 2., cell.h);
             if tab.closable {
                 let r = Self::close_rect(cell);
                 text.w = (r.x - text.x - 2.).max(0.);
@@ -521,7 +527,7 @@ impl Ui<'_> {
                 p.text(
                     rect,
                     title,
-                    Text::new(15., if active { t.text } else { t.muted }).center(),
+                    Text::new(tab_text_size(rect), if active { t.text } else { t.muted }).center(),
                 );
             },
         );

@@ -123,3 +123,29 @@ fn native_dock_handles_same_frame_gestures_and_keyboard() {
         None
     );
 }
+
+#[test]
+fn compact_tabs_share_font_size_and_leave_room_for_two_full_width_glyphs() {
+    use luma_ui::{Theme, controls::ControlPainter, dock::tab_text_size};
+    struct Recorder;
+    impl ControlPainter for Recorder {
+        fn rounded(&mut self, _: Rect, _: f32, _: u32) {}
+        fn line(&mut self, _: &[(f32, f32)], _: f32, _: u32) {}
+    }
+    let mut tabs = Tabs::default();
+    for id in 0..11 {
+        tabs.add(id, "资源", false);
+    }
+    for width in [320., 360., 460., 920.] {
+        let area = Rect::new(0., 0., width, 240.);
+        let mut next = 0;
+        tabs.paint(&mut Recorder, area, Theme::LIGHT, None, |_, label, _, _| {
+            let em = tab_text_size(label);
+            assert!((12.0..=15.0).contains(&em));
+            assert!(label.w >= 2. * em);
+            assert_eq!(tabs.hit(area, [label.cx(), label.cy()]), Some(next));
+            next += 1;
+        });
+        assert_eq!(next, 11);
+    }
+}

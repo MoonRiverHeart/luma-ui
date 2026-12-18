@@ -1,4 +1,7 @@
 use crate::text::Fonts;
+use crate::typography::{
+    self, Align, FontMetrics, GlyphMetrics, LayoutOptions, LineMetrics, TextLayout,
+};
 use tiny_skia::{FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
 /// Opaque sRGB, written as 0xRRGGBB.
@@ -82,7 +85,7 @@ pub struct Text {
     pub size: f32,
     pub color: Color,
     bold: bool,
-    align: f32,
+    align: Align,
 }
 
 impl Text {
@@ -91,7 +94,7 @@ impl Text {
             size,
             color,
             bold: false,
-            align: 0.,
+            align: Align::Start,
         }
     }
     pub fn bold(mut self) -> Self {
@@ -99,11 +102,11 @@ impl Text {
         self
     }
     pub fn center(mut self) -> Self {
-        self.align = 0.5;
+        self.align = Align::Center;
         self
     }
     pub fn right(mut self) -> Self {
-        self.align = 1.;
+        self.align = Align::End;
         self
     }
 }
@@ -127,6 +130,34 @@ fn blend(src: [u8; 4], dst: &mut [u8; 4]) {
             for i in 0..3 {
                 dst[i] = (src[i] as u16 + (dst[i] as u16 * (255 - alpha) as u16 + 127) / 255) as u8;
             }
+        }
+    }
+}
+
+struct BitmapMetrics<'a> {
+    fonts: &'a mut Fonts,
+    px: f32,
+    bold: bool,
+}
+
+impl FontMetrics for BitmapMetrics<'_> {
+    fn line_metrics(&self) -> LineMetrics {
+        let (ascent, line_height) = self.fonts.line_metrics(self.px, self.bold);
+        LineMetrics {
+            ascent,
+            line_height,
+        }
+    }
+
+    fn glyph(&mut self, character: char) -> GlyphMetrics {
+        let g = self.fonts.glyph(character, self.px, self.bold);
+        GlyphMetrics {
+            advance_x: g.advance,
+            bearing_x: g.left as f32,
+            bearing_y: -g.top as f32,
+            width: g.width as f32,
+            height: g.mask.len().checked_div(g.width).unwrap_or(0) as f32,
+            ..Default::default()
         }
     }
 }
@@ -207,12 +238,19 @@ impl Painter<'_> {
 
     /// Stretch an existing layer to a logical rectangle without allocating an image.
     pub fn image_fit(&mut self, area: Rect, pixels: &Pixmap) {
+        self.image_region(area, pixels, Rect::new(0., 0., 1., 1.));
+    }
+
+    pub(crate) fn image_region(&mut self, area: Rect, pixels: &Pixmap, uv: Rect) {
         let s = self.scale;
         let (w, h) = ((area.w * s).round(), (area.h * s).round());
         if w <= 0. || h <= 0. {
             return;
         }
-        if w == pixels.width() as f32 && h == pixels.height() as f32 {
+        if w == pixels.width() as f32
+            && h == pixels.height() as f32
+            && uv == Rect::new(0., 0., 1., 1.)
+        {
             return self.image(area.x, area.y, pixels);
         }
         let (x, y) = ((area.x * s).round() as i64, (area.y * s).round() as i64);
@@ -224,8 +262,9 @@ impl Painter<'_> {
         }
 
         // Bilinear sampling at pixel centers. Precompute only the visible columns.
-        let sample = |pos: i64, len: f32, count: usize| {
-            let u = ((pos as f32 + 0.5) * count as f32 / len - 0.5).clamp(0., (count - 1) as f32);
+        let sample = |pos: i64, len: f32, count: usize, start: f32, span: f32| {
+            let u = (start * count as f32 + (pos as f32 + 0.5) * count as f32 * span / len - 0.5)
+                .clamp(0., (count - 1) as f32);
             let i = u as usize;
             (
                 i,
@@ -235,11 +274,11 @@ impl Painter<'_> {
         };
         let sw = pixels.width() as usize;
         let offset = cols.start as usize;
-        let xs: Vec<_> = cols.map(|i| sample(i - x, w, sw)).collect();
+        let xs: Vec<_> = cols.map(|i| sample(i - x, w, sw, uv.x, uv.w)).collect();
         let src = pixels.data().as_chunks::<4>().0;
         let dst = self.target.data_mut().as_chunks_mut::<4>().0;
         for row in rows {
-            let (a, b, t) = sample(row - y, h, pixels.height() as usize);
+            let (a, b, t) = sample(row - y, h, pixels.height() as usize, uv.y, uv.h);
             let upper = &src[a * sw..(a + 1) * sw];
             let lower = &src[b * sw..(b + 1) * sw];
             let start = row as usize * stride as usize + offset;
@@ -301,28 +340,46 @@ impl Painter<'_> {
         }
     }
 
+    fn metrics(&mut self, style: Text) -> BitmapMetrics<'_> {
+        BitmapMetrics {
+            fonts: self.fonts,
+            px: style.size * self.scale,
+            bold: style.bold,
+        }
+    }
+
+    /// Measure in logical pixels, preserving explicit line breaks.
+    pub fn measure_size(&mut self, text: &str, style: Text) -> (f32, f32) {
+        let (w, h) = typography::measure(text, &mut self.metrics(style));
+        (w / self.scale, h / self.scale)
+    }
+
     pub fn measure(&mut self, text: &str, style: Text) -> f32 {
-        text.chars()
-            .map(|ch| {
-                self.fonts
-                    .glyph(ch, style.size * self.scale, style.bold)
-                    .advance
-            })
-            .sum::<f32>()
-            / self.scale
+        self.measure_size(text, style).0
+    }
+
+    /// Byte boundary nearest the given horizontal offset in a single line.
+    pub fn hit_test_text(&mut self, text: &str, style: Text, x: f32) -> usize {
+        let layout = TextLayout::new(text, &mut self.metrics(style), Default::default());
+        layout.byte_at(layout.hit_test(x * self.scale, layout.line_height * 0.5))
     }
 
     pub fn text(&mut self, rect: Rect, text: &str, style: Text) {
-        let offset = if style.align == 0. {
-            0.
-        } else {
-            (rect.w - self.measure(text, style)) * style.align
-        };
-        self.text_at(rect, text, style, offset);
+        self.text_at(rect, text, style, 0.);
     }
 
     pub(crate) fn text_at(&mut self, clip: Rect, text: &str, style: Text, offset: f32) {
+        if text.is_empty() || clip.w <= 0. || clip.h <= 0. {
+            return;
+        }
         let s = self.scale;
+        let options = LayoutOptions {
+            bounds: Rect::new((clip.x + offset) * s, clip.y * s, clip.w * s, clip.h * s),
+            horizontal: style.align,
+            vertical: Align::Center,
+            ..Default::default()
+        };
+        let layout = TextLayout::new(text, &mut self.metrics(style), options);
         let stride = self.target.width() as i32;
         let end_x = ((clip.right() * s).round() as i32).min(stride);
         let end_y = ((clip.bottom() * s).round() as i32).min(self.target.height() as i32);
@@ -330,21 +387,17 @@ impl Painter<'_> {
         let start_y = ((clip.y * s).round() as i32).max(0);
         let pixels = self.target.data_mut();
         let [_, r, g, b] = style.color.to_be_bytes();
-        let mut pen = (clip.x + offset) * s;
-        let baseline = ((clip.cy() + style.size * 0.36) * s).round() as i32;
-        for ch in text.chars() {
-            if pen >= end_x as f32 {
-                break;
-            }
-            let glyph = self.fonts.glyph(ch, style.size * s, style.bold);
-            let x = pen.round() as i32 + glyph.left;
-            pen += glyph.advance;
-            let width = glyph.width as i32;
-            if width == 0 || x + width <= start_x {
+        for positioned in &layout.glyphs {
+            let x = positioned.x.round() as i32;
+            let y = positioned.y.round() as i32;
+            let width = positioned.width as i32;
+            let height = positioned.height as i32;
+            if x >= end_x || x + width <= start_x || y >= end_y || y + height <= start_y {
                 continue;
             }
-            let y = baseline + glyph.top;
-            let height = (glyph.mask.len() / glyph.width) as i32;
+            let glyph = self
+                .fonts
+                .glyph(positioned.character, style.size * s, style.bold);
             for py in y.max(start_y)..(y + height).min(end_y) {
                 for px in x.max(start_x)..(x + width).min(end_x) {
                     let a = glyph.mask[((py - y) * width + px - x) as usize] as u16;

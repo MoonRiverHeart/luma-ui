@@ -1,6 +1,6 @@
 //! Standalone software preview. The scene owns its materials and coordinates.
 //! All interaction and property input lives in the workbench.
-use luma_ui::{Color, Pixmap, Rect, mix};
+use luma_ui::{Color, Pixmap, Rect, color_picker::Rgba, mix};
 
 pub const SKY: Color = 0x0b0f19;
 pub const MATERIALS: [(&str, Color); 6] = [
@@ -19,7 +19,11 @@ pub struct Planet {
     pub tilt: f32,
     pub rings: bool,
     pub bands: bool,
-    pub material: usize,
+    pub tint: Rgba,
+}
+
+pub fn tint(material: usize) -> Rgba {
+    Rgba::from_packed(MATERIALS[material].1 << 8 | 255)
 }
 
 impl Planet {
@@ -54,7 +58,19 @@ fn paint_planet(image: &mut Pixmap, rect: Rect, planet: Planet, wire: bool) {
     let radius = rect.w / 2.;
     let extent = radius * if planet.rings { 2.15 } else { 1. } + 1.;
     let (s, c) = planet.tilt.to_radians().sin_cos();
-    let base = MATERIALS[planet.material].1;
+    let base = planet.tint.rgb();
+    let alpha = planet.tint.channels()[3];
+    if alpha == 0. {
+        return;
+    }
+    let composite = |pixel: &mut [u8; 4], color: Color| {
+        let dst = u32::from_be_bytes(*pixel) >> 8;
+        *pixel = rgba(if alpha == 1. {
+            color
+        } else {
+            mix(dst, color, alpha)
+        });
+    };
     let shadow = mix(0x090e25, base, 0.11);
     // Unit light vector, rotated into the plane of the ring.
     let (lx, ly, lz) = (-0.58 * c + 0.68 * s, -0.58 * s - 0.68 * c, 0.45);
@@ -90,14 +106,14 @@ fn paint_planet(image: &mut Pixmap, rect: Rect, planet: Planet, wire: bool) {
                 let shade = ((1.1 - ring * ring + distance * distance) * 4.).clamp(0., 0.75);
                 let groove = (ring * 120.).sin() * 0.10 + (ring * 391.).cos() * 0.07;
                 let light = (0.88 - a * 0.12 + groove) * (1. - shade);
-                *pixel = rgba(mix(SKY, if wire { base } else { tint }, light));
+                composite(pixel, mix(SKY, if wire { base } else { tint }, light));
             } else if d2 <= 1. {
                 let lat = v * 0.96 + z * 0.28;
                 if wire {
                     let longitude = u.atan2(z * 0.96 - v * 0.28);
                     let line = (lat * 18.).sin().abs().min((longitude * 12.).sin().abs());
                     let strength = (1. - line * radius / 16.).max(1. - z * 5.);
-                    *pixel = rgba(mix(0x121a2a, base, strength.max(0.08)));
+                    composite(pixel, mix(0x121a2a, base, strength.max(0.08)));
                     continue;
                 }
                 let bend =
@@ -123,7 +139,7 @@ fn paint_planet(image: &mut Pixmap, rect: Rect, planet: Planet, wire: bool) {
                 let light = (diffuse + 0.25 + stripes) * (1. - shade);
                 let shaded = mix(shadow, albedo, light + grain);
                 let rim = (1. - z).powi(4) * (0.7 + 0.25 * diffuse);
-                *pixel = rgba(mix(shaded, mix(base, 0xffffff, 0.48), rim));
+                composite(pixel, mix(shaded, mix(base, 0xffffff, 0.48), rim));
             }
         }
     }
@@ -137,7 +153,7 @@ pub fn swatch(material: usize) -> Pixmap {
         tilt: 22.,
         rings: false,
         bands: true,
-        material,
+        tint: tint(material),
     };
     paint_planet(&mut image, Rect::new(2., 2., 96., 96.), planet, false);
     image

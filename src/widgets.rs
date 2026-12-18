@@ -4,6 +4,7 @@ use crate::{
     input::{Editor, Kind},
 };
 use std::ops::RangeInclusive;
+use unicode_segmentation::GraphemeCursor;
 
 impl Ui<'_> {
     pub fn label(&mut self, label: &str) {
@@ -15,8 +16,8 @@ impl Ui<'_> {
     }
 
     pub fn text(&mut self, label: &str, style: Text) {
-        let w = self.paint.measure(label, style).ceil() + 2.;
-        let rect = self.allocate(w, style.size + 8.);
+        let (w, h) = self.paint.measure_size(label, style);
+        let rect = self.allocate(w.ceil() + 2., h.ceil().max(style.size + 8.));
         self.paint.text(rect, label, style);
     }
 
@@ -160,6 +161,17 @@ impl Ui<'_> {
 
     /// Arrow keys adjust by one percent of the range.
     pub fn slider(&mut self, value: &mut f32, range: RangeInclusive<f32>) -> bool {
+        self.slider_with(value, range, |ui, rect, fraction, active| {
+            SliderTrack::new(rect).paint(&mut ui.paint, ui.theme, fraction, active);
+        })
+    }
+
+    pub(crate) fn slider_with(
+        &mut self,
+        value: &mut f32,
+        range: RangeInclusive<f32>,
+        paint: impl FnOnce(&mut Self, Rect, f32, bool),
+    ) -> bool {
         let (lo, hi) = range.into_inner();
         let r = self.allocate(200., 28.);
         let response = self.input.register(r, Kind::Slider);
@@ -198,12 +210,7 @@ impl Ui<'_> {
         {
             *value = lo + fraction * span;
         }
-        track.paint(
-            &mut self.paint,
-            self.theme,
-            fraction,
-            response.hover || response.pressed,
-        );
+        paint(self, r, fraction, response.hover || response.pressed);
         self.input.redraw |= old != *value;
         old != *value
     }
@@ -225,19 +232,12 @@ impl Ui<'_> {
             return false;
         };
         let mut changed = false;
-        editor.caret = value.floor_char_boundary(editor.caret);
+        editor.caret = caret_boundary(value, editor.caret);
         if let Some(x) = editor.click.take() {
             editor.selected = false;
-            editor.caret = value.len();
-            let mut left = r.x + 13. - editor.offset;
-            for (i, ch) in value.char_indices() {
-                let width = self.paint.measure(&value[i..i + ch.len_utf8()], style);
-                if x < left + width / 2. {
-                    editor.caret = i;
-                    break;
-                }
-                left += width;
-            }
+            editor.caret = self
+                .paint
+                .hit_test_text(value, style, x - inner.x + editor.offset);
         }
         for (id, event) in &self.input.edits {
             if *id == response.id {
@@ -279,12 +279,27 @@ impl Ui<'_> {
     }
 }
 
+fn caret_boundary(value: &str, byte: usize) -> usize {
+    let byte = value.floor_char_boundary(byte);
+    let mut cursor = GraphemeCursor::new(byte, value.len(), true);
+    if cursor.is_boundary(value, 0).unwrap() {
+        byte
+    } else {
+        cursor.prev_boundary(value, 0).unwrap().unwrap_or(0)
+    }
+}
+
 impl Editor {
     fn apply(&mut self, value: &mut String, event: &Event) -> bool {
-        self.caret = value.floor_char_boundary(self.caret);
+        self.caret = caret_boundary(value, self.caret);
         let pos = self.caret;
-        let prev = value.floor_char_boundary(pos.saturating_sub(1));
-        let next = value.ceil_char_boundary(pos + 1);
+        let cursor = GraphemeCursor::new(pos, value.len(), true);
+        let prev = cursor.clone().prev_boundary(value, 0).unwrap().unwrap_or(0);
+        let next = cursor
+            .clone()
+            .next_boundary(value, 0)
+            .unwrap()
+            .unwrap_or(value.len());
         let mut changed = false;
         match event {
             Event::Preedit(s) => {
@@ -318,11 +333,33 @@ impl Editor {
                 self.caret = range.start + insert.len();
                 changed = !range.is_empty() || !insert.is_empty();
                 value.replace_range(range, &insert);
+                self.caret = caret_boundary(value, self.caret);
                 self.preedit.clear();
             }
             _ => {}
         }
         self.selected = false;
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_moves_by_grapheme_and_backspace_removes_the_whole_cluster() {
+        let mut value = String::from("e\u{301}👩‍💻文");
+        let mut editor = Editor::default();
+        editor.apply(&mut value, &Event::Key(Key::Right));
+        assert_eq!(editor.caret, "e\u{301}".len());
+        editor.apply(&mut value, &Event::Key(Key::Right));
+        assert_eq!(editor.caret, "e\u{301}👩‍💻".len());
+        editor.apply(&mut value, &Event::Key(Key::Backspace));
+        assert_eq!(value, "e\u{301}文");
+        editor.apply(&mut value, &Event::Key(Key::Left));
+        assert_eq!(editor.caret, 0);
+        editor.apply(&mut value, &Event::Key(Key::Delete));
+        assert_eq!(value, "文");
     }
 }

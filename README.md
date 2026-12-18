@@ -10,7 +10,7 @@
 
 ## 可组合的工作台
 
-[工作台示例](examples/workbench.rs)把场景树、分栏、标签和属性检查器组合起来。选中天体后，可以改名、移动、调整半径、切换材质，也可以拖动分栏或在场景和线框之间切换。
+[工作台示例](examples/workbench.rs)把场景树、分栏、标签和属性检查器组合起来。选中天体后，可以改名、移动、调整半径，用 RGBA 拾色器修改材质和透明度。拖动分栏改变工作区宽度，切换画幅后仍可在视口中点选天体。
 
 ![Luma 工作台](docs/workbench.png)
 
@@ -25,9 +25,50 @@ cargo run --locked --features snapshot --example workbench -- --snapshot workben
 | [dock](src/dock.rs) | `Ui::dock_split`、`Ui::dock_tabs` | 分栏约束、拖拽捕获、重排和跨标签组移动，内容按 ID 由应用持有 |
 | [grid](src/grid.rs) | `Grid::visible`、`Grid::hit` | 按视口布局素材格子，滚动后绘制和指针命中共用坐标 |
 | [workspace](src/workspace.rs) | `Fold::apply` | 分开保存展开比例与折叠状态，计算投放目标和浮窗边界 |
-| [inspector](src/inspector.rs) | `Ui::property`、`Ui::inspector` | 字段类型、分量排列、只读状态和数字校验，编辑草稿与已提交值分离 |
+| [inspector](src/inspector.rs) | `Ui::property`、`Ui::inspector`、`Ui::inspector_section`、`Ui::empty_selection` | 字段分组、自适应分量布局、空状态和只读策略，编辑草稿通过校验后再提交 |
+| [color_picker](src/color_picker.rs) | `Ui::rgba_picker` | 四通道滑轨、透明度棋盘预览、十六进制输入校验和 HSV 转换 |
+| [viewport](src/viewport.rs) | `Ui::viewport`、`Ui::image_viewport` | 留边、裁剪、物理像素尺寸与屏幕点到源图 UV 的双向映射 |
 
 这些模块可以关闭默认功能使用。应用负责模型的生命周期和业务操作，例如将一次有效的属性变更写入撤销栈。跨标签组移动时请为每个内容页提供唯一、稳定的键。分栏、树和绘制接口都使用逻辑坐标，宿主在输入与绘制边界处理缩放。
+
+### 在自绘宿主中排版文字
+
+[FontStack](src/font_stack.rs) 管理主字体、后备字体和字形栅格化。默认输出单通道遮罩，启用 `color-glyphs` 还可以读取彩色字形。宿主负责图集打包和纹理上传。
+
+实现 [FontMetrics](src/typography.rs) 后，将文字、度量和 `LayoutOptions` 交给 `TextLayout`。测量、换行、对齐、选区和光标命中共用同一组字素边界。输入使用 UTF-8 字节索引。当前实现逐字符取字形，复杂文字塑形和双向排版尚未覆盖。
+
+频繁出现的短标签可以通过 [TextCache](src/text_cache.rs) 复用布局。构造时指定容量，超过 256 字节的文本直接排版。字体、度量或图集坐标改变时调用 `clear()`。用法见[无窗口测试](tests/typography.rs)。
+
+### 在视口中预览 RGBA 颜色
+
+下面的示例把颜色画在 16∶9 的视口里。拖动 A 滑块可以看见底下的棋盘格。点选图像后，标记会在窗口缩放时跟随原图位置。留边区域不响应拾取。
+
+```rust
+use luma_ui::{Window, color_picker::{ColorPicker, Rgba}, viewport::ScaleMode};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut tint = ColorPicker::new(Rgba::from_packed(0x64BEF5CC));
+    let mut mark = [0.5, 0.5];
+    Window::new("颜色预览", [420, 460]).run(move |ui| {
+        ui.rgba_picker(&mut tint);
+        let view = ui.viewport(ui.available(), [16, 9], ScaleMode::Fit, |p, frame| {
+            tint.color().preview(p, frame.image);
+            if let Some([x, y]) = frame.project(mark) {
+                p.circle(x, y, 5., 0xffffff);
+                p.circle(x, y, 3., 0x202231);
+            }
+        });
+        if let Some(uv) = view.released {
+            mark = uv;
+            ui.request_redraw();
+        }
+    })
+}
+```
+
+- 把 `ColorPicker` 保存在帧之间，输入未完成时仍能读到上一次有效颜色。切换选中对象时调用 `set_color`。`rgba_picker` 在颜色改变时返回 `true`，占用 162 个逻辑像素的高度。
+- `Rgba::parse_hex` 接受 `#RRGGBB` 和 `#RRGGBBAA`。六位颜色默认完全不透明。`channels()` 返回四个 0 到 1 的浮点数，`hsva()` 的色相以度为单位。直接使用浮点通道可避免往返十六进制格式时的量化。
+- 显示已有位图可用 `ui.image_viewport(area, &pixels, ScaleMode::Fill)`。`Fit` 保留完整画面，`Fill` 等比裁剪，`Stretch` 拉伸填充。自绘时按 `frame.extent` 分配物理像素，按 `frame.uv` 采样源图。UV 从左上角开始，向右、向下递增。
 
 ## Android、iOS 和鸿蒙
 
@@ -122,7 +163,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | --- | --- |
 | 文字与按钮 | `label`、`heading`、`text`、`button`、`icon_button` |
 | 表单 | `input`、`checkbox`、`switch`、`slider`、`segmented` |
-| 配色 | `color_picker`、`color_picker_with`、`color_swatch`、`parse_hex` |
+| 配色 | `rgba_picker`、`color_picker`、`color_picker_with`、`color_swatch`、`parse_hex` |
+| 预览与拾取 | `viewport`、`image_viewport`、`Viewport::pick`、`Viewport::project` |
 | 列表 | `scroll_list`、`scroll_position`、`StickyList`、`fold_header` |
 | 时间线 | `timeline_item`、`timeline_card`、`HoverDelay` |
 | 控件动效与窗口边框 | `control_motion`、`set_control_animations`、`window_frame` |

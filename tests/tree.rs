@@ -127,3 +127,55 @@ fn standard_ui_expands_scrolls_and_selects_by_stable_key() {
     );
     assert_eq!(tree.selected(), Some(4));
 }
+
+#[test]
+fn decorated_rows_keep_text_clear_of_icons_badges_and_scrollbars() {
+    use luma_ui::{
+        Theme,
+        controls::ControlPainter,
+        tree::{ICON_SPACE, TreeIcon},
+    };
+
+    #[derive(Default)]
+    struct Paint(Vec<u32>);
+    impl ControlPainter for Paint {
+        fn rounded(&mut self, _: Rect, _: f32, _: u32) {}
+        fn line(&mut self, _: &[(f32, f32)], _: f32, color: u32) {
+            self.0.push(color);
+        }
+    }
+
+    let mut tree = Tree::default();
+    tree.insert(0, None);
+    tree.insert(1, Some(0));
+    tree.set_expanded(0, true);
+    tree.set_selected(Some(0));
+    let icon = TreeIcon {
+        segments: &[(0., 0., 1., 1.)],
+        color: 0x112233,
+    };
+    for (width, show_icon, show_badge) in [
+        (244., true, true),
+        (120., true, false),
+        (84., false, false),
+        (15., false, false),
+    ] {
+        let bounds = Rect::new(8., 16., width, 24.);
+        let row = tree.layout(bounds, |_, _, _, _| {}).rows[0];
+        let mut p = Paint::default();
+        let plain = row.paint(&mut p, Theme::DARK, false, false);
+        let content = row.paint_content(&mut p, Theme::DARK, false, false, Some(icon), 20.);
+        assert_eq!(content.badge.is_some(), show_badge);
+        assert_eq!(p.0.contains(&icon.color), show_icon);
+        assert_eq!(
+            content.label.x - plain.x,
+            if show_icon { ICON_SPACE } else { 0. }
+        );
+        assert!(content.label.w >= 0.);
+        assert!(content.label.right() <= row.rect.right());
+        if let Some(badge) = content.badge {
+            assert!(content.label.right() < badge.x);
+            assert!(badge.right() < bounds.right() - 12.);
+        }
+    }
+}

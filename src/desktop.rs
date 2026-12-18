@@ -141,7 +141,7 @@ impl Screen {
             Some(Kind::Slider) => CursorIcon::EwResize,
             Some(Kind::Button) => CursorIcon::Pointer,
             Some(Kind::Drag) => CursorIcon::Grab,
-            None => CursorIcon::Default,
+            Some(Kind::Viewport) | None => CursorIcon::Default,
         };
         if self.cursor != cursor {
             w.set_cursor(cursor);

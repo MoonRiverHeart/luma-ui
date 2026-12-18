@@ -17,6 +17,7 @@ pub(crate) struct Fonts {
     db: Database,
     faces: [[Option<ID>; 2]; 2],
     cache: HashMap<Key, Glyph>,
+    lines: [std::cell::OnceCell<(f32, f32)>; 2],
 }
 
 impl Default for Fonts {
@@ -64,6 +65,7 @@ impl Default for Fonts {
             db,
             faces,
             cache: HashMap::new(),
+            lines: Default::default(),
         }
     }
 }
@@ -77,7 +79,25 @@ impl Fonts {
             db,
             faces: [[Some(id), None]; 2],
             cache: HashMap::new(),
+            lines: Default::default(),
         })
+    }
+
+    pub fn line_metrics(&self, px: f32, bold: bool) -> (f32, f32) {
+        let &(ascent, height) = self.lines[bold as usize].get_or_init(|| {
+            self.faces[bold as usize]
+                .iter()
+                .flatten()
+                .find_map(|&id| {
+                    self.db.with_face_data(id, |data, index| {
+                        let font = FontRef::try_from_slice_and_index(data, index).ok()?;
+                        let line = crate::FontLine::from_font(&font, 1.)?;
+                        Some((line.ascent, line.height))
+                    })?
+                })
+                .unwrap_or((0.85, 1.2))
+        });
+        (px * ascent, px * height)
     }
 
     pub fn glyph(&mut self, ch: char, px: f32, bold: bool) -> &Glyph {
@@ -97,28 +117,7 @@ impl Fonts {
                 let glyph = self.db.with_face_data(id, |data, index| {
                     let mut font = FontRef::try_from_slice_and_index(data, index).ok()?;
                     font.set_variation(b"wght", if bold { 680. } else { 450. });
-                    let id = font.glyph_id(ch);
-                    if id.0 == 0 {
-                        return None;
-                    }
-                    let scale = px * font.height_unscaled() / font.units_per_em()?;
-                    let scaled = font.as_scaled(scale);
-                    let mut glyph = Glyph {
-                        advance: scaled.h_advance(id),
-                        ..Glyph::default()
-                    };
-                    if let Some(outline) = font.outline_glyph(id.with_scale(scale)) {
-                        let b = outline.px_bounds();
-                        glyph.left = b.min.x as i32;
-                        glyph.top = b.min.y as i32;
-                        glyph.width = b.width() as usize;
-                        glyph.mask.resize(glyph.width * b.height() as usize, 0);
-                        outline.draw(|x, y, a| {
-                            glyph.mask[y as usize * glyph.width + x as usize] =
-                                (a * 255.).round() as u8;
-                        });
-                    }
-                    Some(glyph)
+                    outline(&font, ch, px)
                 });
                 if let Some(Some(glyph)) = glyph {
                     return glyph;
@@ -130,4 +129,28 @@ impl Fonts {
             }
         })
     }
+}
+
+pub(crate) fn outline(font: &impl Font, ch: char, px: f32) -> Option<Glyph> {
+    let id = font.glyph_id(ch);
+    if id.0 == 0 {
+        return None;
+    }
+    let scale = px * font.height_unscaled() / font.units_per_em()?;
+    let scaled = font.as_scaled(scale);
+    let mut glyph = Glyph {
+        advance: scaled.h_advance(id),
+        ..Glyph::default()
+    };
+    if let Some(outline) = font.outline_glyph(id.with_scale(scale)) {
+        let b = outline.px_bounds();
+        glyph.left = b.min.x as i32;
+        glyph.top = b.min.y as i32;
+        glyph.width = b.width() as usize;
+        glyph.mask.resize(glyph.width * b.height() as usize, 0);
+        outline.draw(|x, y, a| {
+            glyph.mask[y as usize * glyph.width + x as usize] = (a * 255.).round() as u8;
+        });
+    }
+    Some(glyph)
 }

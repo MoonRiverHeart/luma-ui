@@ -2,10 +2,13 @@
 #![forbid(unsafe_code)]
 
 mod color;
+pub mod color_picker;
 pub mod controls;
 #[cfg(feature = "desktop")]
 mod desktop;
 pub mod dock;
+mod font_stack;
+pub use font_stack::{FontLine, FontStack, RasterGlyph};
 pub mod grid;
 mod input;
 pub mod inspector;
@@ -17,8 +20,12 @@ mod paint;
 pub mod rich;
 mod scrollbar;
 mod text;
+mod text_cache;
+pub use text_cache::TextCache;
 mod timeline;
 pub mod tree;
+pub mod typography;
+pub mod viewport;
 mod widgets;
 pub mod workspace;
 

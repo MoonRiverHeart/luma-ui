@@ -52,6 +52,7 @@ pub(crate) enum Kind {
     Button,
     Slider,
     Drag,
+    Viewport,
     Edit,
 }
 
@@ -110,7 +111,11 @@ impl Input {
         self.hits
             .iter()
             .enumerate()
-            .filter_map(|(id, (r, _))| {
+            .filter_map(|(id, (r, kind))| {
+                // The image boundary also defines which pixels are pickable.
+                if *kind == Kind::Viewport {
+                    return None;
+                }
                 let dx = (pos[0] - r.cx()).abs();
                 let dy = (pos[1] - r.cy()).abs();
                 (r.w > 0. && r.h > 0. && dx <= r.w.max(44.) / 2. && dy <= r.h.max(44.) / 2.)
@@ -142,7 +147,7 @@ impl Input {
     // 记录两次绘制之间的完整拖动，释放点即使移出起始区域也交给原控件。
     fn push_drag(&mut self, event: Drag) -> bool {
         if let Some(id) = self.active
-            && self.hits[id].1 == Kind::Drag
+            && matches!(self.hits[id].1, Kind::Drag | Kind::Viewport)
         {
             self.drags.push((id, event));
             return true;
@@ -197,7 +202,8 @@ impl Input {
                     || self.push_drag(Drag::Move([x, y]))
                     || self.drag_to_pointer()
                     || old != self.hit()
-                    || old.is_some_and(|id| self.hits[id].1 == Kind::Drag);
+                    || old
+                        .is_some_and(|id| matches!(self.hits[id].1, Kind::Drag | Kind::Viewport));
             }
             Event::Leave => {
                 self.pointer = None;

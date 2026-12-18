@@ -126,6 +126,217 @@ impl Field {
     }
 }
 
+/// Empty inspector content, shared between the immediate UI and hosts that
+/// render their own text. The caller chooses the title and available actions.
+#[derive(Clone, Copy, Debug)]
+pub struct EmptySelection {
+    pub icon: Rect,
+    pub text: [Rect; 3],
+}
+
+impl EmptySelection {
+    pub const HEIGHT: f32 = 300.;
+
+    pub fn new(area: Rect) -> Self {
+        let y = area.y + (area.h * 0.48).min(144.);
+        let line = |top, height| Rect::new(area.x, y + top, area.w, height);
+        Self {
+            icon: Rect::new(area.cx() - 28., y - 28., 56., 56.),
+            text: [line(44., 27.), line(78., 22.), line(105., 21.)],
+        }
+    }
+
+    pub fn paint(self, p: &mut impl crate::controls::ControlPainter, theme: crate::Theme) {
+        if self.text[0].w < self.icon.w {
+            return;
+        }
+        let (x, y) = (self.icon.cx(), self.icon.cy());
+        p.rounded(
+            self.icon,
+            14.,
+            crate::mix(theme.surface, theme.accent, 0.12),
+        );
+        // Four selection handles around a small outlined box.
+        for dx in [-1., 1.] {
+            for dy in [-1., 1.] {
+                p.line(
+                    &[
+                        (x + 10. * dx, y + 16. * dy),
+                        (x + 16. * dx, y + 16. * dy),
+                        (x + 16. * dx, y + 10. * dy),
+                    ],
+                    2.,
+                    theme.accent,
+                );
+            }
+        }
+        p.line(
+            &[
+                (x, y - 10.),
+                (x + 9., y - 5.),
+                (x + 9., y + 5.),
+                (x, y + 10.),
+                (x - 9., y + 5.),
+                (x - 9., y - 5.),
+                (x, y - 10.),
+            ],
+            1.5,
+            theme.muted,
+        );
+        p.line(
+            &[(x - 9., y - 5.), (x, y), (x + 9., y - 5.)],
+            1.5,
+            theme.muted,
+        );
+        p.line(&[(x, y), (x, y + 10.)], 1.5, theme.muted);
+    }
+}
+
+impl Ui<'_> {
+    pub fn empty_selection(&mut self, title: &str, message: &str, hint: &str) {
+        let row = self.take(EmptySelection::HEIGHT);
+        let empty = EmptySelection::new(row);
+        if empty.text[2].bottom() > row.bottom() {
+            return;
+        }
+        empty.paint(&mut self.paint, self.theme);
+        self.paint.text(
+            empty.text[0],
+            title,
+            Text::new(17., self.theme.text).bold().center(),
+        );
+        self.paint.text(
+            empty.text[1],
+            message,
+            Text::new(14., self.theme.muted).center(),
+        );
+        self.paint.text(
+            empty.text[2],
+            hint,
+            Text::new(13., self.theme.muted).center(),
+        );
+    }
+}
+
+/// Delimit a group of properties, optionally labeling the three vector columns.
+/// A retained host can place its own labels in the same rectangles.
+#[derive(Clone, Copy, Debug)]
+pub struct Section {
+    pub bounds: Rect,
+    pub title: Rect,
+    pub axes: Option<[Rect; 3]>,
+}
+
+impl Section {
+    pub fn new(width: f32, axes: bool) -> Self {
+        let width = width.max(0.);
+        let vector = Field {
+            editor: Editor::Vector3,
+            read_only: false,
+        }
+        .layout(width);
+        let inline = vector.editors[0].x > 0.;
+        let columns = axes && vector.editors[0].y == vector.editors[1].y;
+        let height = if columns && !inline { 66. } else { 42. };
+        let title_width = if columns && inline {
+            vector.label.w
+        } else {
+            width
+        };
+        let axes = columns.then(|| {
+            vector
+                .editors
+                .map(|slot| Rect::new(slot.x, height - 31., slot.w, 24.))
+        });
+        Self {
+            bounds: Rect::new(0., 0., width, height),
+            title: Rect::new(11., 10., title_width - 11., 24.),
+            axes,
+        }
+    }
+
+    pub fn axis_colors(theme: crate::Theme) -> [crate::Color; 3] {
+        if (theme.surface >> 16) > 128 {
+            [0xc43d50, 0x137549, 0x265cc6]
+        } else {
+            [0xff8392, 0x66d69a, 0x7eb2ff]
+        }
+    }
+
+    pub fn paint(&self, p: &mut impl crate::controls::ControlPainter, theme: crate::Theme) {
+        let r = self.bounds;
+        p.rounded(Rect::new(r.x, r.y + 15., 3., 14.), 1.5, theme.accent);
+        p.rounded(Rect::new(r.x, r.bottom() - 1., r.w, 1.), 0., theme.border);
+    }
+}
+
+/// A responsive row with one flexible primary control and up to two actions.
+/// Move the actions below the first control when there is too little room.
+#[derive(Clone, Copy, Debug)]
+pub struct ActionRow {
+    pub height: f32,
+    pub slots: [Rect; 3],
+}
+
+impl ActionRow {
+    pub fn new(width: f32, count: usize) -> Self {
+        let width = width.max(0.);
+        let count = count.clamp(1, 3);
+        let mut slots = [Rect::default(); 3];
+        let trailing = (count - 1) as f32;
+        let compact = trailing > 0. && width < 116. + 74. * trailing;
+        let gap = 6_f32.min(width);
+        let primary = if compact {
+            width
+        } else {
+            width - trailing * 74.
+        };
+        slots[0] = Rect::new(0., 0., primary, 28.);
+        for (i, slot) in slots[1..count].iter_mut().enumerate() {
+            let i = i as f32;
+            *slot = if compact {
+                let step = (width + gap) / trailing;
+                Rect::new(i * step, 34., step - gap, 28.)
+            } else {
+                Rect::new(primary + gap + i * 74., 0., 68., 28.)
+            };
+        }
+        Self {
+            height: slots[count - 1].bottom(),
+            slots,
+        }
+    }
+}
+
+impl Ui<'_> {
+    /// Start a section using the same grid as [Ui::property].
+    pub fn inspector_section(&mut self, title: &str, axes: bool) {
+        let mut section = Section::new(self.available().w, axes);
+        let row = self.take(section.bounds.h);
+        if row.h < section.bounds.h {
+            return;
+        }
+        section.bounds = row;
+        section.paint(&mut self.paint, self.theme);
+        let place = |r: Rect| Rect::new(r.x + row.x, r.y + row.y, r.w, r.h);
+        self.paint.text(
+            place(section.title),
+            title,
+            Text::new(14., self.theme.text).bold(),
+        );
+        if let Some(axes) = section.axes {
+            for ((rect, name), color) in axes
+                .into_iter()
+                .zip(["X", "Y", "Z"])
+                .zip(Section::axis_colors(self.theme))
+            {
+                self.paint
+                    .text(place(rect), name, Text::new(13., color).bold().center());
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Property {
     pub name: String,
@@ -346,6 +557,49 @@ mod tests {
         assert!(!Editor::Integer.accepts("2147483648"));
         assert!(Editor::Integer.accepts("-2147483648"));
         assert!(Editor::Text.accepts("中文"));
+    }
+
+    #[test]
+    fn empty_selection_centers_in_the_host_column() {
+        for width in [140., 320., 680.] {
+            let area = Rect::new(78., 32., width, EmptySelection::HEIGHT);
+            let empty = EmptySelection::new(area);
+            assert_eq!(empty.icon.cx(), area.cx());
+            assert!(empty.icon.y >= area.y);
+            let mut previous = empty.icon;
+            for line in empty.text {
+                assert_eq!(line.cx(), area.cx());
+                assert_eq!(line.w, width);
+                assert!(line.y >= previous.bottom());
+                assert!(line.bottom() <= area.bottom());
+                previous = line;
+            }
+        }
+    }
+
+    #[test]
+    fn section_axes_and_actions_follow_shrinking_panels() {
+        for width in [0., 86., 190., 228., 280., 324., 1120.] {
+            let field = Field {
+                editor: Editor::Vector3,
+                read_only: false,
+            }
+            .layout(width);
+            let section = Section::new(width, true);
+            if let Some(axes) = section.axes {
+                for (axis, editor) in axes.into_iter().zip(field.editors) {
+                    assert_eq!(axis.cx(), editor.cx());
+                    assert!(axis.x >= section.title.right() || axis.y >= section.title.bottom());
+                }
+            }
+            for count in 1..=3 {
+                let actions = ActionRow::new(width, count);
+                for rect in &actions.slots[..count] {
+                    assert!(rect.right() <= width);
+                    assert!(rect.bottom() <= actions.height);
+                }
+            }
+        }
     }
 
     #[test]
