@@ -7,6 +7,7 @@ pub mod controls;
 #[cfg(feature = "desktop")]
 mod desktop;
 pub mod dock;
+pub mod eyedropper;
 mod font_stack;
 pub use font_stack::{FontLine, FontStack, RasterGlyph};
 pub mod grid;

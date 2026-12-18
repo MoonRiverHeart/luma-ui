@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "luma-ui"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 description = "Small immediate-mode Rust UI for desktop and mobile applications"
 default-run = "gallery"
@@ -17,6 +17,7 @@ rich-text = ["dep:regex", "dep:unicode-width"]
 agent-harness = ["clipboard", "rich-text", "snapshot", "dep:serde", "dep:serde_json", "dep:ureq", "dep:rfd"]
 clipboard = ["desktop", "dep:arboard"]
 snapshot = ["tiny-skia/png-format"]
+screen-picker = ["desktop", "snapshot", "dep:x11rb", "dep:ashpd", "dep:pollster", "dep:percent-encoding", "dep:xcap", "dep:core-graphics"]
 player = ["desktop", "dep:midly", "dep:rodio", "dep:rfd", "tiny-skia/png-format"]
 desktop = ["dep:winit", "dep:softbuffer"]
 
@@ -37,6 +38,18 @@ fontdb = "0.24"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 softbuffer = { version = "0.4", optional = true, default-features = false, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
 winit = { version = "0.30", optional = true }
+
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+x11rb = { version = "0.13", optional = true }
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "screenshot"], optional = true }
+pollster = { version = "0.4", optional = true }
+percent-encoding = { version = "2", optional = true }
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+xcap = { version = "0.10.1", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = { version = "0.23", optional = true }
 
 [[bin]]
 name = "gallery"

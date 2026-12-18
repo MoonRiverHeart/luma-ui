@@ -5,3 +5,5 @@ export const safeInsets: (id: number, left: number, top: number, right: number, 
 export const touch: (id: number, phase: number, finger: number, x: number, y: number) => number;
 export const render: (id: number, width: number, height: number, scale: number) => ArrayBuffer | undefined;
 export const delay: (id: number) => number;
+export const takeImageRequest: (id: number) => number;
+export const loadImage: (id: number, width: number, height: number, bytes: ArrayBuffer) => void;

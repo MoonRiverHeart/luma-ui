@@ -1,4 +1,4 @@
-//! cargo run --release --bin rgba
+//! cargo run --release --features screen-picker --bin rgba
 mod preview;
 
 use luma_ui::Window;

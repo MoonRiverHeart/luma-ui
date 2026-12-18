@@ -63,6 +63,8 @@ pub struct TextDrag {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Kind {
+    #[cfg(feature = "screen-picker")]
+    Eyedropper,
     Button,
     Slider,
     Drag,
@@ -80,6 +82,8 @@ impl Kind {
 
 #[derive(Default)]
 pub(crate) struct Input {
+    #[cfg(feature = "screen-picker")]
+    pub pick: crate::eyedropper::PickState,
     pub bars: crate::Scrollbars,
     hits: Vec<(Rect, Kind)>,
     pub pointer: Option<[f32; 2]>,
@@ -124,6 +128,13 @@ pub(crate) struct Response {
 }
 
 impl Input {
+    #[cfg(feature = "screen-picker")]
+    pub fn eyedropper(&self) -> Option<(usize, Rect, [f32; 2])> {
+        let id = self.hit()?;
+        let (rect, kind) = self.hits[id];
+        (kind == Kind::Eyedropper).then_some((id, rect, self.pointer?))
+    }
+
     fn hit(&self) -> Option<usize> {
         let pos = self.pointer?;
         let exact = self.hits.iter().rposition(|(r, _)| r.contains(pos));
@@ -390,6 +401,11 @@ impl Input {
     }
 
     pub fn end(&mut self) -> bool {
+        // A completed pick belongs to this frame's requesting widget only.
+        #[cfg(feature = "screen-picker")]
+        {
+            self.pick.picked = None;
+        }
         if self
             .focus
             .is_some_and(|i| i >= self.hits.len() || self.hits[i].1 == Kind::Text)

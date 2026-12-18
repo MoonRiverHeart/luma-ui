@@ -1,3 +1,16 @@
+# Luma UI v0.1.5
+
+2026-12-18
+
+### 拖动取色和像素放大镜
+
+- 桌面包运行 `rgba` 或 `rgba.exe`。Windows、macOS、Linux X11 上，按住「拖动取色」拖到其他窗口，松开确认。Esc 或右键取消。macOS 可能需要屏幕录制权限。
+- Wayland 通过系统门户授权截图后，在静态画面上拖动取色。屏幕采样返回合成后的颜色，A 为 255。
+- Android、iOS 和鸿蒙在「RGBA」→「图片取色」中打开其他应用的截图。拖动时放大镜下方显示 HEX 和四个通道，松开写回调色板。
+- 新增可选功能 `screen-picker` 和框架接口 `Ui::eyedropper`、`Ui::image_eyedropper`、`Magnifier`。[操作说明和实测截图](https://github.com/MoonRiverHeart/luma-ui/blob/v0.1.5/README.md#从其他应用取色)
+
+Android 使用临时测试签名，签名冲突时需先卸载旧示例。iOS 真机 IPA 和 OpenHarmony HAP 需要自行签名。
+
 # Luma UI v0.1.4
 
 2026-12-18

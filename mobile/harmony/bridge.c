@@ -50,6 +50,27 @@ static napi_value delay(napi_env env, napi_callback_info info) {
     return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_delay(view) : -1);
 }
 
+static napi_value take_image_request(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_take_image_request(view) : 0);
+}
+
+static napi_value load_image(napi_env env, napi_callback_info info) {
+    size_t count = 4, len;
+    napi_value args[4];
+    uint32_t id, width, height;
+    void *src;
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 4 ||
+        napi_get_value_uint32(env, args[0], &id) != napi_ok ||
+        napi_get_value_uint32(env, args[1], &width) != napi_ok ||
+        napi_get_value_uint32(env, args[2], &height) != napi_ok ||
+        napi_get_arraybuffer_info(env, args[3], &src, &len) != napi_ok ||
+        !src || len != (size_t)width * height * 4) return NULL;
+    uint8_t *dst = luma_image_buffer(id, width, height);
+    if (dst) memcpy(dst, src, len);
+    return NULL;
+}
+
 static napi_value touch(napi_env env, napi_callback_info info) {
     uint32_t ids[3];
     double xy[2];
@@ -77,6 +98,8 @@ static napi_value init(napi_env env, napi_value exports) {
         {"destroy", 0, destroy, 0, 0, 0, napi_default, 0},
         {"suspend", 0, suspend_view, 0, 0, 0, napi_default, 0},
         {"safeInsets", 0, safe_insets, 0, 0, 0, napi_default, 0},
+        {"takeImageRequest", 0, take_image_request, 0, 0, 0, napi_default, 0},
+        {"loadImage", 0, load_image, 0, 0, 0, napi_default, 0},
         {"touch", 0, touch, 0, 0, 0, napi_default, 0},
         {"render", 0, render, 0, 0, 0, napi_default, 0},
         {"delay", 0, delay, 0, 0, 0, napi_default, 0},

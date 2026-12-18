@@ -16,15 +16,24 @@ public final class LumaView extends View {
     private static native int create();
     private static native void destroy(int view);
     private static native void suspend(int view);
+    private static native boolean takeImageRequest(int view);
+    private static native boolean loadImage(int view, Bitmap image);
     private static native void safeInsets(int view, int left, int top, int right, int bottom);
     private static native int render(int view, Bitmap bitmap, float density);
     private static native boolean touch(int view, int phase, int id, float x, float y);
     private int handle;
     private Bitmap pixels;
     private int background;
+    Runnable chooseImage;
     private final Runnable wake = this::invalidate;
 
     public LumaView(Context context) { super(context); }
+
+    boolean setSampleImage(Bitmap image) {
+        boolean ok = loadImage(handle, image);
+        invalidate();
+        return ok;
+    }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -87,6 +96,7 @@ public final class LumaView extends View {
             }
         }
         canvas.drawBitmap(pixels, 0, 0, null);
+        if (chooseImage != null && takeImageRequest(handle)) post(chooseImage);
         removeCallbacks(wake);
         if (delay == 0) postInvalidateOnAnimation();
         else if (delay > 0) postDelayed(wake, delay);

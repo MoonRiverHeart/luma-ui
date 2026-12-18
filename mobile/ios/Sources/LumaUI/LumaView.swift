@@ -1,4 +1,5 @@
 import UIKit
+import PhotosUI
 import LumaCore
 
 /// The full view is painted. Controls respect the window's safe area.
@@ -74,6 +75,9 @@ public final class LumaView: UIView {
                                   provider: provider, decode: nil, shouldInterpolate: false,
                                   intent: .defaultIntent) else { return }
         UIImage(cgImage: image, scale: scale, orientation: .up).draw(in: bounds)
+        if luma_take_image_request(handle) != 0 {
+            DispatchQueue.main.async { [weak self] in self?.chooseImage() }
+        }
         let delay = luma_delay(handle)
         guard delay >= 0 else { return }
         let task = DispatchWorkItem { [weak self] in self?.setNeedsDisplay() }
@@ -92,4 +96,45 @@ public final class LumaView: UIView {
     public override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { send(t, phase: 1) }
     public override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { send(t, phase: 2) }
     public override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { send(t, phase: 3) }
+}
+
+extension LumaView: PHPickerViewControllerDelegate {
+    private func chooseImage() {
+        guard var host = window?.rootViewController else { return }
+        while let presented = host.presentedViewController { host = presented }
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        host.present(picker, animated: true)
+    }
+
+    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        results.first?.itemProvider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
+            guard let image = object as? UIImage else { return }
+            DispatchQueue.main.async { self?.loadSample(image) }
+        }
+    }
+
+    private func loadSample(_ image: UIImage) {
+        let width = image.size.width * image.scale
+        let height = image.size.height * image.scale
+        guard width > 0, height > 0 else { return }
+        let scale = min(1, sqrt(8388608 / (width * height)), 16384 / max(width, height))
+        let w = max(1, Int(width * scale)), h = max(1, Int(height * scale))
+        guard let dst = luma_image_buffer(handle, UInt32(w), UInt32(h)),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let canvas = CGContext(data: dst, width: w, height: h, bitsPerComponent: 8,
+                                     bytesPerRow: w * 4, space: space,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        canvas.translateBy(x: 0, y: CGFloat(h))
+        canvas.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(canvas)
+        image.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+        UIGraphicsPopContext()
+        setNeedsDisplay()
+    }
 }

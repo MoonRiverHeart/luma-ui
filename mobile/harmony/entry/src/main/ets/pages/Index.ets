@@ -1,4 +1,6 @@
 import { image } from '@kit.ImageKit';
+import { fileIo } from '@kit.CoreFileKit';
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { window } from '@kit.ArkUI';
 import luma from 'libluma.so';
 
@@ -60,6 +62,43 @@ struct Index {
     this.draw();
   }
 
+  private async chooseImage(id: number): Promise<void> {
+    let file: fileIo.File | undefined;
+    let source: image.ImageSource | undefined;
+    let pixels: image.PixelMap | undefined;
+    try {
+      const picker = new photoAccessHelper.PhotoViewPicker();
+      const options = new photoAccessHelper.PhotoSelectOptions();
+      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+      options.maxSelectNumber = 1;
+      const result = await picker.select(options);
+      if (!result.photoUris.length) return;
+      file = await fileIo.open(result.photoUris[0], fileIo.OpenMode.READ_ONLY);
+      source = image.createImageSource(file.fd);
+      const size = (await source.getImageInfo()).size;
+      const scale = Math.min(1, Math.sqrt(8388608 / (size.width * size.height)),
+        16384 / Math.max(size.width, size.height));
+      const width = Math.max(1, Math.floor(size.width * scale));
+      const height = Math.max(1, Math.floor(size.height * scale));
+      pixels = await source.createPixelMap({
+        desiredSize: { width: width, height: height },
+        desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+      });
+      const bytes = new ArrayBuffer(width * height * 4);
+      await pixels.readPixelsToBuffer(bytes);
+      if (id === this.viewId) {
+        luma.loadImage(id, width, height, bytes);
+        this.draw();
+      }
+    } catch {
+      console.warn('No image selected or image could not be loaded');
+    } finally {
+      if (pixels) await pixels.release();
+      if (source) await source.release();
+      if (file) await fileIo.close(file);
+    }
+  }
+
   private draw(): void {
     clearTimeout(this.timer);
     if (!this.visible || this.viewId === 0 || this.w < 1 || this.h < 1) return;
@@ -71,6 +110,7 @@ struct Index {
       pixelFormat: image.PixelMapFormat.RGBA_8888
     });
     const wait = luma.delay(this.viewId);
+    if (luma.takeImageRequest(this.viewId)) this.chooseImage(this.viewId);
     if (wait >= 0) {
       this.timer = setTimeout(() => { this.draw(); }, wait);
     }

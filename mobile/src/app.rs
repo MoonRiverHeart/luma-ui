@@ -1,7 +1,7 @@
 //! Application state and UI, identical on all three hosts.
 use crate::landscape::{Landscape, Scene};
 use crate::preview::Preview;
-use luma_ui::{Rect, Text, Ui};
+use luma_ui::{Pixmap, Rect, Text, Ui};
 
 pub struct App {
     night: bool,
@@ -12,6 +12,8 @@ pub struct App {
     layer: Option<Landscape>,
     rgba: Preview,
     show_rgba: bool,
+    pub request_image: bool,
+    pub image: Option<Pixmap>,
 }
 
 impl Default for App {
@@ -25,6 +27,8 @@ impl Default for App {
             layer: None,
             rgba: Preview::default(),
             show_rgba: false,
+            request_image: false,
+            image: None,
         }
     }
 }
@@ -32,6 +36,7 @@ impl Default for App {
 impl App {
     pub fn release_images(&mut self) {
         self.layer = None;
+        self.image = None;
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
@@ -47,32 +52,59 @@ impl App {
             return;
         }
         let top = b.y + if b.h < 350. || b.y > 0. { 6. } else { 12. };
-        let logo = Rect::new(x, top, 34., 34.);
-        ui.paint.rounded(logo, 10., t.accent);
-        ui.paint.line(
-            &[
-                (x + 7., top + 22.),
-                (x + 15., top + 10.),
-                (x + 23., top + 23.),
-            ],
-            3.1,
-            0xffffff,
-        );
-        ui.paint.line(
-            &[
-                (x + 15., top + 23.),
-                (x + 22., top + 13.),
-                (x + 27., top + 21.),
-            ],
-            3.1,
-            0xd9d2ff,
-        );
-        if width >= 303. {
+        if let Some(image) = &self.image {
+            let cancel = Rect::new(b.right() - 78., top, 62., 34.);
+            let area = Rect::new(b.x, top + 42., b.w, b.bottom() - top - 42.);
             ui.paint.text(
-                Rect::new(x + 44., top, 104., 34.),
-                "Luma UI",
-                Text::new(21., t.text).bold(),
+                Rect::new(b.x + 16., top, b.w - 100., 34.),
+                "拖动取色，松开确认",
+                Text::new(15., t.text),
             );
+            if ui.clickable(cancel, |p, _, _| {
+                p.text(cancel, "取消", Text::new(16., t.accent).center())
+            }) {
+                self.image = None;
+            } else if let Some(color) = ui.image_eyedropper(area, image) {
+                self.rgba.picker.set_color(color);
+                self.image = None;
+                ui.request_redraw();
+            }
+            return;
+        }
+        if self.show_rgba {
+            let pick = Rect::new(x, top, (width - 176.).min(120.), 34.);
+            self.request_image |= ui.clickable(pick, |p, hover, _| {
+                p.rounded(pick, 10., if hover { t.hover } else { t.accent });
+                p.text(pick, "图片取色", Text::new(14., 0xffffff).bold().center());
+            });
+        } else {
+            let logo = Rect::new(x, top, 34., 34.);
+            ui.paint.rounded(logo, 10., t.accent);
+            ui.paint.line(
+                &[
+                    (x + 7., top + 22.),
+                    (x + 15., top + 10.),
+                    (x + 23., top + 23.),
+                ],
+                3.1,
+                0xffffff,
+            );
+            ui.paint.line(
+                &[
+                    (x + 15., top + 23.),
+                    (x + 22., top + 13.),
+                    (x + 27., top + 21.),
+                ],
+                3.1,
+                0xd9d2ff,
+            );
+            if width >= 303. {
+                ui.paint.text(
+                    Rect::new(x + 44., top, 104., 34.),
+                    "Luma UI",
+                    Text::new(21., t.text).bold(),
+                );
+            }
         }
         let page = Rect::new(x + width - 169., top, 66., 34.);
         if ui.clickable(page, |p, hover, down| {

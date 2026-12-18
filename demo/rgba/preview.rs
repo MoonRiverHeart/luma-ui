@@ -11,7 +11,7 @@ const PRESETS: [u32; 7] = [
 const MODES: [ScaleMode; 3] = [ScaleMode::Fit, ScaleMode::Fill, ScaleMode::Stretch];
 
 pub struct Preview {
-    picker: ColorPicker,
+    pub(crate) picker: ColorPicker,
     mode: usize,
     mark: [f32; 2],
 }
@@ -69,8 +69,16 @@ impl Preview {
         }
         ui.gap = if tall { 18. } else { 8. };
         let header = ui.take(32.);
-        ui.paint
-            .text(header, "RGBA 调色板", Text::new(18., t.text).bold());
+        let title = if header.w >= 271. {
+            "RGBA 调色板"
+        } else {
+            "RGBA"
+        };
+        ui.paint.text(header, title, Text::new(18., t.text).bold());
+        let sample = Rect::new(header.right() - 156., header.y, 92., header.h);
+        if let Some(color) = ui.eyedropper(sample) {
+            self.picker.set_color(color);
+        }
         let reset = Rect::new(header.right() - 56., header.y, 56., header.h);
         if ui.clickable(reset, |p, hover, down| {
             p.rounded(reset, 8., if hover { t.border } else { t.soft });

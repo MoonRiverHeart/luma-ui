@@ -15,6 +15,9 @@ use winit::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+#[cfg(feature = "screen-picker")]
+mod picker;
+
 /// Single native window. Sizes are in logical pixels.
 pub struct Window(WindowAttributes);
 
@@ -41,6 +44,8 @@ impl Window {
             config: self.0,
             view,
             screen: None,
+            #[cfg(feature = "screen-picker")]
+            picker: None,
             ui: Context::default(),
             mods: ModifiersState::empty(),
             error: None,
@@ -141,6 +146,8 @@ impl Screen {
             Some(Kind::Edit | Kind::Multiline | Kind::Text) => CursorIcon::Text,
             Some(Kind::Slider) => CursorIcon::EwResize,
             Some(Kind::Button) => CursorIcon::Pointer,
+            #[cfg(feature = "screen-picker")]
+            Some(Kind::Eyedropper) => CursorIcon::Crosshair,
             Some(Kind::Drag) => CursorIcon::Grab,
             Some(Kind::Viewport) | None => CursorIcon::Default,
         };
@@ -190,12 +197,18 @@ struct App<F> {
     view: F,
     ui: Context,
     screen: Option<Screen>,
+    #[cfg(feature = "screen-picker")]
+    picker: Option<Box<picker::Session>>,
     mods: ModifiersState,
     error: Option<Box<dyn Error>>,
 }
 
 impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
     fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
+        #[cfg(feature = "screen-picker")]
+        if self.picker.is_some() {
+            return;
+        }
         if matches!(cause, StartCause::ResumeTimeReached { .. }) {
             events.set_control_flow(ControlFlow::Wait);
             if let Some(screen) = &self.screen {
@@ -205,6 +218,10 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
     }
 
     fn resumed(&mut self, events: &ActiveEventLoop) {
+        #[cfg(feature = "screen-picker")]
+        {
+            self.ui.input.pick.portal = picker::use_portal(events);
+        }
         if self.screen.is_none() {
             match Screen::open(events, self.config.clone()) {
                 Ok(screen) => self.screen = Some(screen),
@@ -216,12 +233,27 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
         }
     }
 
-    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    #[cfg(feature = "screen-picker")]
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if let Some(picker) = &mut self.picker {
+            let progress = picker.update(events);
+            self.finish_pick(events, progress);
+        }
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         use WindowEvent::*;
+        #[cfg(feature = "screen-picker")]
+        if self.pick_event(events, id, &event) {
+            return;
+        }
         let Some(screen) = &mut self.screen else {
             return;
         };
         let window = &screen.window;
+        if id != window.id() {
+            return;
+        }
         let event = match event {
             CloseRequested => return events.exit(),
             Occluded(hidden) => {

@@ -65,6 +65,26 @@ pub extern "C" fn luma_set_safe_insets(id: u32, left: u32, top: u32, right: u32,
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn luma_take_image_request(id: u32) -> i32 {
+    with_view(id, |v| i32::from(std::mem::take(&mut v.app.request_image))).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_image_buffer(id: u32, width: u32, height: u32) -> *mut u8 {
+    with_view(id, |v| {
+        if width > 16384 || height > 16384 || u64::from(width) * u64::from(height) > 16_777_216 {
+            return ptr::null_mut();
+        }
+        v.app.image = luma_ui::Pixmap::new(width, height);
+        v.app
+            .image
+            .as_mut()
+            .map_or(ptr::null_mut(), |p| p.data_mut().as_mut_ptr())
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn luma_render(id: u32, width: u32, height: u32, scale: f32) -> *const u8 {
     with_view(id, |v| {
         v.surface

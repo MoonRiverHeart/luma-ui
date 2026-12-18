@@ -56,12 +56,40 @@ cargo run --locked --features snapshot --example workbench -- --snapshot workben
 打开[发布页](https://github.com/MoonRiverHeart/luma-ui/releases/latest)，解压桌面包后运行 `rgba`，Windows 下运行 `rgba.exe`。在手机示例首页点 **RGBA**，点 **风景** 返回。也可以从源码运行[桌面入口](demo/rgba/main.rs)和[跨平台界面](demo/rgba/preview.rs)。
 
 ~~~sh
-cargo run --locked --release --bin rgba
+cargo run --locked --release --features screen-picker --bin rgba
 # 无窗口时将第一帧保存为 PNG
-cargo run --locked --release --features snapshot --bin rgba -- --snapshot rgba.png
+cargo run --locked --release --features screen-picker --bin rgba -- --snapshot rgba.png
 ~~~
 
 ![RGBA 示例，左侧是带标记的 16:9 视口，右侧是四个通道、预设和合成结果](docs/rgba.png)
+
+#### 从其他应用取色
+
+桌面发布包已经开启 `screen-picker`。从源码编译时可按需开启这个功能。不开启时，原来的滑块、HEX 和视口示例仍可使用。
+
+![从左侧 RGBA 调色板拖到另一个进程的风景窗口，在山脊上采样](docs/eyedropper.png)
+
+| 平台 | 操作 |
+| --- | --- |
+| Windows、macOS、Linux X11 | 按住「拖动取色」，将指针拖到其他窗口，松开左键确认。Esc 或右键取消。macOS 首次使用时可能需要在系统设置中允许屏幕录制，然后重新打开应用。 |
+| Linux Wayland | 点击「屏幕取色」，通过[系统截图门户](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Screenshot.html)选择并授权画面。在返回的静态画面上按住拖动、松开确认。Esc 可退出。需要桌面提供截图门户。 |
+| Android、iOS、鸿蒙 | 先给目标应用截图。在 Luma 首页点「RGBA」→「图片取色」，选择截图或照片。按住图片拖动，松开确认，点「取消」退出。[手机示例截图](docs/eyedropper-android.png) |
+
+放大镜显示指针附近的 **13 × 13 个像素**，黑白框标出中心像素。下方的 `#AC6EACFF` 与 `RGBA 172 110 172 255` 表示同一个颜色。桌面像素已合成，A 固定为 255，无法从中反推出源图层的不透明度。导入图片时可读取解码后的 Alpha。超大图片在手机上可能会缩小后再采样。
+
+应用只在用户启动取色时读取屏幕或选择的图片，不上传采样内容。Wayland 门户可能按桌面设置在本地保存截图。受系统保护的窗口可能不提供像素。
+
+在自己的界面中可直接复用[取色控件](src/eyedropper.rs)。`picker` 是保存在帧之间的 `ColorPicker`，只有确认选色后才会更新。
+
+~~~rust
+let button = ui.take(32.);
+if let Some(color) = ui.eyedropper(button) {
+    picker.set_color(color);
+}
+ui.rgba_picker(&mut picker);
+~~~
+
+已有 `Pixmap` 时，`ui.image_eyedropper(area, &image)` 负责等比显示、触摸和放大镜，关闭桌面功能后也能使用。自绘宿主可用 `Magnifier::from_image` 或 `Magnifier::sample` 提供像素，再用 `position` 选择避开边界的位置，调用 `paint` 绘制。
 
 #### 先试三件事
 
@@ -223,7 +251,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | --- | --- |
 | 文字与按钮 | `label`、`heading`、`text`、`button`、`icon_button` |
 | 表单 | `input`、`input_line`、`input_multiline`、`checkbox`、`switch`、`slider`、`segmented` |
-| 配色 | `rgba_picker`、`color_picker`、`color_picker_with`、`color_swatch`、`parse_hex` |
+| 配色 | `rgba_picker`、`eyedropper`、`image_eyedropper`、`color_picker`、`color_picker_with`、`color_swatch`、`parse_hex` |
 | 预览与拾取 | `viewport`、`image_viewport`、`Viewport::pick`、`Viewport::project` |
 | 列表 | `scroll_list`、`scroll_position`、`StickyList`、`fold_header` |
 | 时间线 | `timeline_item`、`timeline_card`、`HoverDelay` |

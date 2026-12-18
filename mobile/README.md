@@ -4,6 +4,12 @@ Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的
 
 按顶部 **RGBA** 打开[颜色预览](../demo/rgba/preview.rs)。拖动四条滑轨或点选预设颜色，轻触棋盘格放置标记。横竖屏切换时保留原图位置，点 **风景** 可返回首页。小屏会优先显示拾色器和视口，空间允许时再显示合成色。手机示例尚未接入软键盘，手动输入 HEX 和通道数值可用桌面版。[操作说明和坐标示例](../README.md#在视口中预览-rgba-颜色)
 
+### 从其他应用的截图取色
+
+在「RGBA」页点击「图片取色」，用系统选择器打开目标截图。拖动时放大镜会跟随手指，底部显示中心像素的 HEX 和 RGBA。松开后颜色写回调色板，点「取消」可保留原色。选择器只读取用户选中的图片，无需常驻录屏或悬浮窗。
+
+原生宿主在绘制后通过 `luma_take_image_request` 取出一次请求。图片解码成功后，在 UI 线程调用 `luma_image_buffer`，将预乘 Alpha 的 RGBA8 像素逐行写入返回的缓冲区，完成后重绘。返回空指针时停止写入。超大图片会在原生端缩小，取色值来自解码后的像素。Rust 端用 `Ui::image_eyedropper` 将手指位置映射到图片坐标。
+
 ## 直接下载应用包
 
 打开 [GitHub Actions](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml)，选择 **Run workflow**，勾选 `mobile_only`，保持 `publish` 关闭。点击完成的运行记录下载三个构建附件并解压。正式版也可从 [Releases](https://github.com/MoonRiverHeart/luma-ui/releases/latest) 直接下载各个文件。

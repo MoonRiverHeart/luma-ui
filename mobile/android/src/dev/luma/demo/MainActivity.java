@@ -1,7 +1,14 @@
 package dev.luma.demo;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.net.Uri;
+import android.widget.Toast;
+import java.io.InputStream;
+import java.io.IOException;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -31,8 +38,49 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         surface = new LumaView(this);
+        surface.chooseImage = () -> startActivityForResult(
+                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("image/*"), 1);
         setContentView(surface);
         enterFullscreen();
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != 1 || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        new Thread(() -> {
+            Bitmap image = decodeImage(uri);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (image == null || !surface.setSampleImage(image)) {
+                    Toast.makeText(this, "无法读取图片", Toast.LENGTH_SHORT).show();
+                }
+                if (image != null) image.recycle();
+            });
+        }).start();
+    }
+
+    private Bitmap decodeImage(Uri uri) {
+        BitmapFactory.Options opt = new BitmapFactory.Options();
+        opt.inJustDecodeBounds = true;
+        try {
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                BitmapFactory.decodeStream(stream, null, opt);
+            }
+            if (opt.outWidth < 1 || opt.outHeight < 1) return null;
+            opt.inJustDecodeBounds = false;
+            opt.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            opt.inSampleSize = 1;
+            while ((long)(opt.outWidth / opt.inSampleSize) * (opt.outHeight / opt.inSampleSize) > 8388608 ||
+                    Math.max(opt.outWidth, opt.outHeight) / opt.inSampleSize > 16384)
+                opt.inSampleSize *= 2;
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                return BitmapFactory.decodeStream(stream, null, opt);
+            }
+        } catch (IOException | RuntimeException error) {
+            return null;
+        }
     }
 
     private void enterFullscreen() {
