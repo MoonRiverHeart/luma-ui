@@ -32,13 +32,14 @@ pub mod workspace;
 pub use color::parse_hex;
 #[cfg(feature = "desktop")]
 pub use desktop::Window;
-pub use input::{Event, Key, TouchPhase};
+pub use input::{Event, Key, TextDrag, TouchPhase};
 pub use list::{FoldHeader, StickyList, StickyWindow};
 pub use mobile::MobileSurface;
 pub use paint::{Color, Painter, Rect, Text};
 pub use scrollbar::{ScrollTrack, Scrollbars};
 pub use timeline::{HoverDelay, TimelineItem, TimelineResponse};
 pub use tiny_skia::Pixmap;
+pub use widgets::EditResponse;
 
 use input::Input;
 use motion::Motion;
@@ -276,7 +277,19 @@ impl Ui<'_> {
         self.input.scroll
     }
 
-    /// Register a shortcut for this view. Text editing and Tab focus have priority.
+    /// Register a text selection area before any overlapping buttons. The application
+    /// maps the pointer to text and retains the selection after release. A cancelled
+    /// touch or window focus loss ends capture without a release event.
+    pub fn text_drag(&mut self, rect: Rect) -> Option<TextDrag> {
+        let id = self.input.register(rect, input::Kind::Text).id;
+        self.input
+            .text_drag
+            .filter(|(i, _)| *i == id)
+            .map(|(_, d)| d)
+    }
+
+    /// Register a shortcut for this view. Editors have priority. Copy and SelectAll
+    /// remain available with keyboard focus on other controls.
     pub fn shortcut(&mut self, key: Key) -> bool {
         self.input.shortcuts.push(key);
         self.input.pressed.contains(&key)

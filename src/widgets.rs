@@ -4,7 +4,17 @@ use crate::{
     input::{Editor, Kind},
 };
 use std::ops::RangeInclusive;
-use unicode_segmentation::GraphemeCursor;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
+
+#[derive(Clone, Copy, Default)]
+pub struct EditResponse {
+    pub changed: bool,
+    pub focused: bool,
+    /// The user requested a copy of the selected field. The app owns the clipboard.
+    pub copied: bool,
+    /// Enter was pressed in this field. The value includes edits from the same frame.
+    pub submitted: bool,
+}
 
 impl Ui<'_> {
     pub fn label(&mut self, label: &str) {
@@ -218,9 +228,170 @@ impl Ui<'_> {
     /// Single-line UTF-8 input with IME pre-edit and horizontal scrolling.
     pub fn input(&mut self, value: &mut String, placeholder: &str) -> bool {
         let r = self.allocate(220., 42.);
-        let response = self.input.register(r, Kind::Edit);
+        self.input_impl(r, value, placeholder, true).changed
+    }
+
+    /// Borderless single-line editor with the same padding and IME support as `input`.
+    pub fn input_line(&mut self, r: Rect, value: &mut String, placeholder: &str) -> EditResponse {
+        self.input_impl(r, value, placeholder, false)
+    }
+
+    /// Borderless editor with soft wrapping and a 23 px line height. Enter submits.
+    /// Shift+Enter on desktop and a newline in Event::Text insert a line break.
+    pub fn input_multiline(
+        &mut self,
+        r: Rect,
+        value: &mut String,
+        placeholder: &str,
+    ) -> EditResponse {
+        let response = self.input.register(r, Kind::Multiline);
+        let mut result = EditResponse {
+            focused: response.focused,
+            ..Default::default()
+        };
+        let mut idle = Editor::default();
+        let editor = self
+            .input
+            .editors
+            .get_mut(&response.id)
+            .unwrap_or(&mut idle);
         let t = self.theme;
-        controls::input_frame(&mut self.paint, r, t, response.hover, response.focused);
+        let style = Text::new(15., t.text);
+        let (x, w) = (r.x + 13., (r.w - 26.).max(0.));
+        let count = ((r.h / 23.) as usize).max(1);
+        let height = r.h.min(23.);
+        let top = r.cy() - height * count as f32 * 0.5;
+        let row = |i: usize| Rect::new(x, top + height * i as f32, w, height);
+        let wrap = |paint: &mut Painter, s: &str| {
+            let mut rows = Vec::new();
+            let (mut start, mut width) = (0, 0.);
+            for (i, cluster) in s.grapheme_indices(true) {
+                if matches!(cluster, "\n" | "\r" | "\r\n" | "\u{2028}" | "\u{2029}") {
+                    rows.push(start..i);
+                    start = i + cluster.len();
+                    width = 0.;
+                    continue;
+                }
+                let advance = paint.measure(cluster, style);
+                if width + advance > w - 1.5 && start < i {
+                    rows.push(start..i);
+                    start = i;
+                    width = 0.;
+                }
+                width += advance;
+            }
+            rows.push(start..s.len());
+            rows
+        };
+        editor.caret = caret_boundary(value, editor.caret);
+        if let Some([px, py]) = editor.click.take() {
+            let rows = wrap(&mut self.paint, value);
+            let index = ((py - top) / height) as usize;
+            let i = editor.first + index.min(count - 1);
+            editor.caret = rows.get(i).map_or(value.len(), |range| {
+                range.start
+                    + self
+                        .paint
+                        .hit_test_text(&value[range.clone()], style, px - x)
+            });
+            editor.selected = false;
+        }
+        for (id, event) in &self.input.edits {
+            if *id != response.id {
+                continue;
+            }
+            if let Event::Key(key @ (Key::Up | Key::Down)) = event {
+                let rows = wrap(&mut self.paint, value);
+                let i = rows.partition_point(|line| line.start <= editor.caret) - 1;
+                let dx = self
+                    .paint
+                    .measure(&value[rows[i].start..editor.caret], style);
+                let target = if *key == Key::Up {
+                    i.saturating_sub(1)
+                } else {
+                    (i + 1).min(rows.len() - 1)
+                };
+                let line = &rows[target];
+                editor.caret =
+                    line.start + self.paint.hit_test_text(&value[line.clone()], style, dx);
+                editor.selected = false;
+            } else {
+                editor.apply(value, event, true, &mut result);
+            }
+        }
+
+        // Preedit participates in layout but never mutates the submitted value.
+        let mut text = std::borrow::Cow::Borrowed(value.as_str());
+        let mut caret = editor.caret;
+        if result.focused && !editor.preedit.is_empty() {
+            text.to_mut().insert_str(caret, &editor.preedit);
+            caret += editor.preedit.len();
+        }
+        let rows = wrap(&mut self.paint, &text);
+        let active = rows.partition_point(|line| line.start <= caret) - 1;
+        editor.first = editor
+            .first
+            .min(rows.len().saturating_sub(count))
+            .clamp((active + 1).saturating_sub(count), active);
+        if text.is_empty() {
+            self.paint
+                .text(row(0), placeholder, Text::new(15., t.muted));
+        }
+        for (i, range) in rows.iter().skip(editor.first).take(count).enumerate() {
+            let rect = row(i);
+            if result.focused && editor.selected {
+                let width = self.paint.measure(&text[range.clone()], style);
+                self.paint.rounded(
+                    Rect {
+                        w: width.min(w),
+                        ..rect
+                    },
+                    2.,
+                    t.soft,
+                );
+            }
+            let a = editor.caret.clamp(range.start, range.end);
+            let b = caret.clamp(range.start, range.end);
+            let before = &text[range.start..a];
+            let pre = &text[a..b];
+            self.paint.text(rect, before, style);
+            let left = self.paint.measure(before, style);
+            self.paint
+                .text_at(rect, pre, Text::new(15., t.accent), left);
+            let dx = left + self.paint.measure(pre, style);
+            self.paint.text_at(rect, &text[b..range.end], style, dx);
+            if result.focused && editor.first + i == active {
+                let h = height.min(20.);
+                let cursor = Rect::new(
+                    x + dx.min((w - 1.5).max(0.)),
+                    rect.cy() - h / 2.,
+                    w.min(1.5),
+                    h,
+                );
+                self.paint.rounded(cursor, 0., t.accent);
+                self.input.ime = Some(cursor);
+            }
+        }
+        self.input.redraw |= result.changed;
+        result
+    }
+
+    fn input_impl(
+        &mut self,
+        r: Rect,
+        value: &mut String,
+        placeholder: &str,
+        framed: bool,
+    ) -> EditResponse {
+        let response = self.input.register(r, Kind::Edit);
+        let mut result = EditResponse {
+            focused: response.focused,
+            ..Default::default()
+        };
+        let t = self.theme;
+        if framed {
+            controls::input_frame(&mut self.paint, r, t, response.hover, response.focused);
+        }
         let inner = Rect::new(r.x + 13., r.y, r.w - 26., r.h);
         let style = Text::new(15., t.text);
         let Some(editor) = self.input.editors.get_mut(&response.id) else {
@@ -229,11 +400,10 @@ impl Ui<'_> {
             } else {
                 self.paint.text(inner, value, style);
             }
-            return false;
+            return result;
         };
-        let mut changed = false;
         editor.caret = caret_boundary(value, editor.caret);
-        if let Some(x) = editor.click.take() {
+        if let Some([x, _]) = editor.click.take() {
             editor.selected = false;
             editor.caret = self
                 .paint
@@ -241,7 +411,7 @@ impl Ui<'_> {
         }
         for (id, event) in &self.input.edits {
             if *id == response.id {
-                changed |= editor.apply(value, event);
+                editor.apply(value, event, false, &mut result);
             }
         }
         if value.is_empty() && (!response.focused || editor.preedit.is_empty()) {
@@ -274,8 +444,8 @@ impl Ui<'_> {
         } else {
             self.paint.text(inner, value, style);
         }
-        self.input.redraw |= changed;
-        changed
+        self.input.redraw |= result.changed;
+        result
     }
 }
 
@@ -290,7 +460,13 @@ fn caret_boundary(value: &str, byte: usize) -> usize {
 }
 
 impl Editor {
-    fn apply(&mut self, value: &mut String, event: &Event) -> bool {
+    fn apply(
+        &mut self,
+        value: &mut String,
+        event: &Event,
+        multiline: bool,
+        result: &mut EditResponse,
+    ) {
         self.caret = caret_boundary(value, self.caret);
         let pos = self.caret;
         let cursor = GraphemeCursor::new(pos, value.len(), true);
@@ -300,16 +476,23 @@ impl Editor {
             .next_boundary(value, 0)
             .unwrap()
             .unwrap_or(value.len());
-        let mut changed = false;
         match event {
+            Event::Key(Key::Enter) => {
+                result.submitted = true;
+                return;
+            }
+            Event::Key(Key::Copy) => {
+                result.copied |= self.selected && !value.is_empty();
+                return;
+            }
             Event::Preedit(s) => {
                 self.preedit.clone_from(s);
-                return false;
+                return;
             }
             Event::Key(Key::SelectAll) => {
                 self.selected = true;
                 self.caret = value.len();
-                return false;
+                return;
             }
             Event::Key(Key::Home) => self.caret = 0,
             Event::Key(Key::End) => self.caret = value.len(),
@@ -326,12 +509,19 @@ impl Editor {
                     }
                 };
                 let insert = match event {
+                    Event::Text(s) if multiline => s
+                        .replace("\r\n", "\n")
+                        .replace('\r', "\n")
+                        .replace('\t', "    ")
+                        .chars()
+                        .filter(|&c| c == '\n' || !c.is_control())
+                        .collect(),
                     Event::Text(s) => s.chars().filter(|c| !c.is_control()).collect::<String>(),
                     Event::Key(Key::Space) => " ".into(),
                     _ => String::new(),
                 };
                 self.caret = range.start + insert.len();
-                changed = !range.is_empty() || !insert.is_empty();
+                result.changed |= !range.is_empty() || !insert.is_empty();
                 value.replace_range(range, &insert);
                 self.caret = caret_boundary(value, self.caret);
                 self.preedit.clear();
@@ -339,7 +529,6 @@ impl Editor {
             _ => {}
         }
         self.selected = false;
-        changed
     }
 }
 
@@ -351,15 +540,16 @@ mod tests {
     fn editing_moves_by_grapheme_and_backspace_removes_the_whole_cluster() {
         let mut value = String::from("e\u{301}👩‍💻文");
         let mut editor = Editor::default();
-        editor.apply(&mut value, &Event::Key(Key::Right));
+        let mut result = EditResponse::default();
+        editor.apply(&mut value, &Event::Key(Key::Right), false, &mut result);
         assert_eq!(editor.caret, "e\u{301}".len());
-        editor.apply(&mut value, &Event::Key(Key::Right));
+        editor.apply(&mut value, &Event::Key(Key::Right), false, &mut result);
         assert_eq!(editor.caret, "e\u{301}👩‍💻".len());
-        editor.apply(&mut value, &Event::Key(Key::Backspace));
+        editor.apply(&mut value, &Event::Key(Key::Backspace), false, &mut result);
         assert_eq!(value, "e\u{301}文");
-        editor.apply(&mut value, &Event::Key(Key::Left));
+        editor.apply(&mut value, &Event::Key(Key::Left), false, &mut result);
         assert_eq!(editor.caret, 0);
-        editor.apply(&mut value, &Event::Key(Key::Delete));
+        editor.apply(&mut value, &Event::Key(Key::Delete), false, &mut result);
         assert_eq!(value, "文");
     }
 }

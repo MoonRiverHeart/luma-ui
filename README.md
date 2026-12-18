@@ -6,7 +6,19 @@
 
 ![Luma UI 浅色预览](docs/preview.png)
 
-[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
+[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
+
+## Luma Agent
+
+![Luma Agent 任务模式](docs/agent-harness.png)
+
+```sh
+cargo run --locked --release --features agent-harness --bin agent-harness
+```
+
+先点「项目概览」再点「运行」，无需密钥即可查看当前工作区。也可以选用已登录的 Codex CLI，或勾选 OpenAI、Gemini 和 DeepSeek 组成团队。在「模型配置」为各个模型设置身份和工作要求。组长按身份拆分任务，成员交接成果、互相审查并修订，最后由组长验收。勾选「先看分工」可以在成员执行前检查计划。点击「团队看板」查看分工、审查意见与成果。
+
+「任务模式」每次独立执行。「长对话」按会话保存 Markdown 上下文和本地记录。打开「上下文文档」可以添加固定要点、修改自动摘要，重启后从「最近会话」继续。[模型配置、数据范围与操作说明](harness/README.md)
 
 ## 可组合的工作台
 
@@ -162,7 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 用途 | API |
 | --- | --- |
 | 文字与按钮 | `label`、`heading`、`text`、`button`、`icon_button` |
-| 表单 | `input`、`checkbox`、`switch`、`slider`、`segmented` |
+| 表单 | `input`、`input_line`、`input_multiline`、`checkbox`、`switch`、`slider`、`segmented` |
 | 配色 | `rgba_picker`、`color_picker`、`color_picker_with`、`color_swatch`、`parse_hex` |
 | 预览与拾取 | `viewport`、`image_viewport`、`Viewport::pick`、`Viewport::project` |
 | 列表 | `scroll_list`、`scroll_position`、`StickyList`、`fold_header` |
@@ -174,6 +186,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 窗口交互 | `ui.shortcut`、`ui.dropped_files`、`ui.scroll_delta`、`ui.request_redraw_after` |
 
 用 Tab 或 Shift + Tab 切换焦点，Enter 或空格触发按钮，方向键调整滑块。输入框支持输入法预编辑和提交、左右移动、Home、End、删除及 Ctrl / Cmd + A 全选。
+
+`ui.input_line(rect, value, placeholder)` 提供无边框的单行输入。`ui.input_multiline` 支持自动折行、上下移动、光标跟随与 Shift + Enter 换行。两者都返回 `EditResponse`，可读取 `changed`、`focused`、`submitted`。在全选后按 Ctrl / Cmd + C 时，`copied` 通知应用将当前字段值写入剪贴板。启用桌面可选特性 `clipboard` 后，可用 Ctrl / Cmd + V 粘贴，单行输入将换行和制表符转为空格。
+
+在自绘文字区域调用 `ui.text_drag(rect)` 获取按下、拖动和释放位置，覆盖在上面的按钮应在其后注册。启用 `rich-text` 后，用 `rich::Selection::hit` 将横坐标转换为字素边界，用原文的字节偏移保存选区。通过 `highlight` 将其投影到换行后的各行，收到 `ui.shortcut(Key::Copy)` 时再提取原文。[对话选区示例](harness/view/transcript.rs)
 
 ## 分组列表和富文本
 
@@ -202,7 +218,7 @@ cargo run --locked --example activity --features rich-text
 - `winit` 接收窗口事件，`softbuffer` 提交像素。空闲时事件循环等待，鼠标在普通控件内部移动不会重复触发绘制。
 - `tiny-skia` 负责 CPU 矢量绘制，`fontdb` 和 `ab_glyph` 负责系统字体匹配和字形栅格化。框架复用帧缓冲并缓存字形。示例还缓存了山林、天空遮罩和光源。
 - 只需要离屏绘制时，可以禁用默认的 `desktop` 特性。创建 `Context` 和 `Pixmap`，通过 `event` 传入事件，调用 `render` 绘制。返回 `true` 表示需要再绘制一帧。
-- 桌面入口使用单窗口，移动端通过 `MobileSurface` 嵌入原生视图。焦点按可交互控件的调用顺序识别，动态增删控件时需留意顺序。文本支持单行编辑，按 Unicode 码位移动光标，尚未实现复杂文字塑形、剪贴板和多行编辑。
+- 桌面入口使用单窗口，移动端通过 `MobileSurface` 嵌入原生视图。焦点按可交互控件的调用顺序识别，动态增删控件时需留意顺序。文本编辑按字素边界移动光标，尚未实现复杂文字塑形。
 
 ## GitHub Actions 构建与发布
 

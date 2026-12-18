@@ -3,12 +3,14 @@
 mod contrast;
 mod keywords;
 mod mono;
+mod selection;
 mod wrap;
 use crate::{Color, Painter, Rect as R, mix};
 pub use contrast::readable;
 pub use keywords::Keywords;
 pub use mono::{Face, Mono, SymbolFont, is_private_use};
 use regex::Regex;
+pub use selection::Selection;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;

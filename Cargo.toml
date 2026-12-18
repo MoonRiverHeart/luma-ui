@@ -14,12 +14,18 @@ default-run = "gallery"
 color-glyphs = ["dep:swash"]
 default = ["desktop"]
 rich-text = ["dep:regex", "dep:unicode-width"]
+agent-harness = ["clipboard", "rich-text", "snapshot", "dep:serde", "dep:serde_json", "dep:ureq", "dep:rfd"]
+clipboard = ["desktop", "dep:arboard"]
 snapshot = ["tiny-skia/png-format"]
 player = ["desktop", "dep:midly", "dep:rodio", "dep:rfd", "tiny-skia/png-format"]
 desktop = ["dep:winit", "dep:softbuffer"]
 
 [dependencies]
 swash = { version = "0.2", optional = true }
+arboard = { version = "3", optional = true, default-features = false }
+serde = { version = "1", optional = true, features = ["derive"] }
+serde_json = { version = "1", optional = true }
+ureq = { version = "3", optional = true }
 regex = { version = "1", optional = true }
 unicode-width = { version = "0.2", optional = true }
 unicode-segmentation = "1"
@@ -49,6 +55,11 @@ required-features = ["desktop"]
 name = "player"
 path = "player/main.rs"
 required-features = ["player"]
+
+[[bin]]
+name = "agent-harness"
+path = "harness/main.rs"
+required-features = ["agent-harness"]
 
 [[example]]
 name = "activity"

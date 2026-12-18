@@ -1,11 +1,12 @@
-use crate::{Context, Event, Key, Pixmap, Rect, Ui, input::Kind};
+use crate::{Context, Event, Key, Pixmap, Rect, TouchPhase, Ui, input::Kind};
 use softbuffer::Surface;
 use std::{error::Error, num::NonZeroU32, rc::Rc, time::Instant};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
     event::{
-        ElementState, Ime as Composition, MouseButton, MouseScrollDelta, StartCause, WindowEvent,
+        ElementState, Ime as Composition, MouseButton, MouseScrollDelta, StartCause,
+        TouchPhase as NativeTouch, WindowEvent,
     },
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key as WKey, ModifiersState, NamedKey},
@@ -137,7 +138,7 @@ impl Screen {
             w.set_ime_cursor_area(LogicalPosition::new(r.x, r.y), LogicalSize::new(r.w, r.h));
         }
         let cursor = match ui.input.hovered() {
-            Some(Kind::Edit) => CursorIcon::Text,
+            Some(Kind::Edit | Kind::Multiline | Kind::Text) => CursorIcon::Text,
             Some(Kind::Slider) => CursorIcon::EwResize,
             Some(Kind::Button) => CursorIcon::Pointer,
             Some(Kind::Drag) => CursorIcon::Grab,
@@ -259,6 +260,20 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
                 Event::Move(pos.x, pos.y)
             }
             CursorLeft { .. } => Event::Leave,
+            Touch(touch) => {
+                let pos = touch.location.to_logical::<f32>(window.scale_factor());
+                Event::Touch {
+                    id: touch.id,
+                    phase: match touch.phase {
+                        NativeTouch::Started => TouchPhase::Start,
+                        NativeTouch::Moved => TouchPhase::Move,
+                        NativeTouch::Ended => TouchPhase::End,
+                        NativeTouch::Cancelled => TouchPhase::Cancel,
+                    },
+                    x: pos.x,
+                    y: pos.y,
+                }
+            }
             MouseInput {
                 state,
                 button: MouseButton::Left,
@@ -284,13 +299,19 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
                 ..
             } if event.state == ElementState::Pressed => {
                 let shortcut = self.mods.control_key() || self.mods.super_key();
+                let multiline = self.ui.input.multiline();
                 match event.logical_key {
                     WKey::Named(NamedKey::Tab) => Event::Tab {
                         reverse: self.mods.shift_key(),
                     },
                     WKey::Named(NamedKey::Escape) => Event::Key(Key::Escape),
+                    WKey::Named(NamedKey::Enter) if multiline && self.mods.shift_key() => {
+                        Event::Text("\n".into())
+                    }
                     WKey::Named(NamedKey::Enter) => Event::Key(Key::Enter),
                     WKey::Named(NamedKey::Space) => Event::Key(Key::Space),
+                    WKey::Named(NamedKey::ArrowUp) if multiline => Event::Key(Key::Up),
+                    WKey::Named(NamedKey::ArrowDown) if multiline => Event::Key(Key::Down),
                     WKey::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => Event::Key(Key::Left),
                     WKey::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => Event::Key(Key::Right),
                     WKey::Named(NamedKey::Home) => Event::Key(Key::Home),
@@ -299,6 +320,25 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
                     WKey::Named(NamedKey::Delete) => Event::Key(Key::Delete),
                     WKey::Character(c) if shortcut && c.eq_ignore_ascii_case("a") => {
                         Event::Key(Key::SelectAll)
+                    }
+                    WKey::Character(c) if shortcut && c.eq_ignore_ascii_case("c") => {
+                        Event::Key(Key::Copy)
+                    }
+                    #[cfg(feature = "clipboard")]
+                    WKey::Character(c)
+                        if shortcut
+                            && c.eq_ignore_ascii_case("v")
+                            && self.ui.input.ime.is_some() =>
+                    {
+                        let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text())
+                        else {
+                            return;
+                        };
+                        Event::Text(if multiline {
+                            text
+                        } else {
+                            text.replace(['\n', '\r', '\t'], " ")
+                        })
                     }
                     _ if !shortcut && let Some(s) = event.text => Event::Text(s.to_string()),
                     _ => return,

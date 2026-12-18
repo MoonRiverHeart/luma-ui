@@ -232,3 +232,199 @@ fn resize_defers_expensive_work_and_schedules_a_final_frame() {
     });
     assert!(ctx.redraw_after().is_some());
 }
+
+#[test]
+fn input_line_submits_the_focused_value_once_including_pending_edits() {
+    let (mut ctx, mut pic) = surface();
+    let mut fields = [String::new(), String::new()];
+    let mut submitted = Vec::new();
+    let mut frame = |ctx: &mut Context| {
+        ctx.render(&mut pic, 1., |ui| {
+            for (i, value) in fields.iter_mut().enumerate() {
+                let area = ui.take(40.);
+                let edit = ui.input_line(area, value, "");
+                if edit.submitted {
+                    submitted.push((i, value.clone()));
+                }
+            }
+        });
+    };
+    frame(&mut ctx);
+    click(&mut ctx, 44., 84.);
+    ctx.event(Event::Text("你好".into()));
+    ctx.event(Event::Key(Key::Enter));
+    frame(&mut ctx);
+    frame(&mut ctx);
+    assert_eq!(submitted, [(1, "你好".to_string())]);
+}
+
+#[test]
+fn multiline_edits_track_the_visible_rows_and_submit_once() {
+    let (mut ctx, mut pic) = surface();
+    let mut value = String::new();
+    let mut frame = |ctx: &mut Context| {
+        let mut response = luma_ui::EditResponse::default();
+        ctx.render(&mut pic, 1., |ui| {
+            response = ui.input_multiline(Rect::new(0., 0., 185., 46.), &mut value, "message");
+            assert!(!ui.shortcut(Key::Copy));
+        });
+        (response, value.clone())
+    };
+    frame(&mut ctx);
+    click(&mut ctx, 15., 8.);
+    ctx.event(Event::Preedit("ni".into()));
+    assert_eq!(frame(&mut ctx).1, "");
+    ctx.event(Event::Text("甲\r\n乙".into()));
+    ctx.event(Event::Text("\n".into()));
+    ctx.event(Event::Text("丙".into()));
+    let (response, text) = frame(&mut ctx);
+    assert!(response.changed && response.focused && !response.submitted);
+    assert_eq!(text, "甲\n乙\n丙");
+    // With two visible lines, the top left now hits the second logical line.
+    click(&mut ctx, 5., 10.);
+    ctx.event(Event::Text("a".into()));
+    assert_eq!(frame(&mut ctx).1, "甲\na乙\n丙");
+    ctx.event(Event::Key(Key::SelectAll));
+    ctx.event(Event::Key(Key::Copy));
+    assert!(frame(&mut ctx).0.copied);
+    ctx.event(Event::Text("first\nsecond".into()));
+    ctx.event(Event::Key(Key::Enter));
+    let (response, text) = frame(&mut ctx);
+    assert!(response.changed && response.submitted && !response.focused);
+    assert_eq!(text, "first\nsecond");
+    assert!(!frame(&mut ctx).0.submitted);
+}
+
+#[test]
+fn multiline_clicks_and_arrows_use_proportional_soft_wraps() {
+    let (mut ctx, mut pic) = surface();
+    let mut value = "WWWW".to_owned();
+    let mut frame = |ctx: &mut Context| {
+        ctx.render(&mut pic, 1., |ui| {
+            let w = ui.paint.measure("WW", Text::new(15., 0)) + 28.;
+            ui.input_multiline(Rect::new(0., 0., w, 46.), &mut value, "");
+        });
+        value.clone()
+    };
+    frame(&mut ctx);
+    click(&mut ctx, 5., 34.);
+    ctx.event(Event::Key(Key::Up));
+    ctx.event(Event::Key(Key::Down));
+    ctx.event(Event::Text("!".into()));
+    assert_eq!(frame(&mut ctx), "WW!WW");
+    ctx.event(Event::Key(Key::Home));
+    frame(&mut ctx);
+    click(&mut ctx, 5., 12.);
+    ctx.event(Event::Text("X".into()));
+    assert_eq!(frame(&mut ctx), "XWW!WW");
+}
+
+#[test]
+fn text_drag_captures_outside_and_preserves_fast_release() {
+    let (mut ctx, mut pic) = surface();
+    let mut frame = |ctx: &mut Context| {
+        let mut drag = None;
+        ctx.render(&mut pic, 1., |ui| {
+            drag = ui.text_drag(Rect::new(10., 10., 220., 100.));
+        });
+        drag
+    };
+    assert!(frame(&mut ctx).is_none());
+    assert!(ctx.event(Event::Move(20., 20.)));
+    assert!(!ctx.event(Event::Move(30., 25.)));
+    ctx.event(Event::Down);
+    let d = frame(&mut ctx).unwrap();
+    assert!(d.started && !d.released);
+    assert_eq!(d.start, d.end);
+    assert!(!frame(&mut ctx).unwrap().started);
+    assert!(ctx.event(Event::Move(45., 25.)));
+    assert!(ctx.event(Event::Move(-30., 150.)));
+    ctx.event(Event::Leave);
+    ctx.event(Event::Up);
+    let d = frame(&mut ctx).unwrap();
+    assert!(!d.started && d.released);
+    assert_eq!((d.start, d.end), ([30., 25.], [-30., 150.]));
+    assert!(frame(&mut ctx).is_none());
+
+    ctx.event(Event::Move(80., 80.));
+    ctx.event(Event::Down);
+    ctx.event(Event::Move(40., 20.));
+    ctx.event(Event::Up);
+    ctx.event(Event::Move(20., 20.));
+    let d = frame(&mut ctx).unwrap();
+    assert!(d.started && d.released);
+    assert_eq!((d.start, d.end), ([80., 80.], [40., 20.]));
+    ctx.event(Event::Down);
+    ctx.event(Event::Blur);
+    assert!(frame(&mut ctx).is_none());
+}
+
+#[test]
+fn text_drag_respects_touch_cancel_overlaid_buttons_and_scrollbars() {
+    use luma_ui::TouchPhase;
+    let (mut ctx, mut pic) = surface();
+    let mut frame = |ctx: &mut Context| {
+        let mut result = (None, false, 0);
+        ctx.render(&mut pic, 1., |ui| {
+            let area = ui.bounds();
+            result.0 = ui.text_drag(area);
+            result.1 = ui.clickable(Rect::new(10., 10., 50., 30.), |_, _, _| {});
+            result.2 = ui.scroll_position(area, 0, 100, 10);
+        });
+        result
+    };
+    frame(&mut ctx);
+    click(&mut ctx, 20., 15.);
+    assert_eq!(frame(&mut ctx), (None, true, 0));
+    click(&mut ctx, 317., 179.);
+    assert_eq!(frame(&mut ctx), (None, false, 90));
+    let touch = |phase, x| Event::Touch {
+        id: 2,
+        phase,
+        x,
+        y: 80.,
+    };
+    ctx.event(touch(TouchPhase::Start, 22.));
+    ctx.event(touch(TouchPhase::Move, 30.));
+    ctx.event(touch(TouchPhase::Cancel, 36.));
+    assert_eq!(frame(&mut ctx), (None, false, 0));
+    ctx.event(touch(TouchPhase::Start, 22.));
+    ctx.event(touch(TouchPhase::End, 90.));
+    let d = frame(&mut ctx).0.unwrap();
+    assert_eq!((d.start, d.end), ([22., 80.], [90., 80.]));
+    assert!(d.started && d.released);
+}
+
+#[test]
+fn selection_skips_tab_and_focused_editor_owns_copy() {
+    let (mut ctx, mut pic) = surface();
+    let mut value = String::from("选中");
+    let mut frame = |ctx: &mut Context| {
+        let mut flags = (false, false, false, false);
+        ctx.render(&mut pic, 1., |ui| {
+            ui.text_drag(ui.bounds());
+            let edit = ui.input_line(Rect::new(10., 10., 130., 40.), &mut value, "");
+            flags = (
+                edit.focused,
+                edit.copied,
+                ui.shortcut(Key::SelectAll),
+                ui.shortcut(Key::Copy),
+            );
+        });
+        flags
+    };
+    frame(&mut ctx);
+    ctx.event(Event::Tab { reverse: false });
+    ctx.event(Event::Key(Key::Copy));
+    assert_eq!(frame(&mut ctx), (true, false, false, false));
+    ctx.event(Event::Key(Key::SelectAll));
+    ctx.event(Event::Key(Key::Copy));
+    assert_eq!(frame(&mut ctx), (true, true, false, false));
+    assert_eq!(frame(&mut ctx), (true, false, false, false));
+    ctx.event(Event::Text("替换".into()));
+    click(&mut ctx, 200., 100.);
+    ctx.event(Event::Key(Key::SelectAll));
+    ctx.event(Event::Key(Key::Copy));
+    assert_eq!(frame(&mut ctx), (false, false, true, true));
+    assert_eq!(value, "替换");
+}
