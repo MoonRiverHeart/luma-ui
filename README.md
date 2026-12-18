@@ -53,6 +53,23 @@ cargo run --release --example counter
 
 在右侧输入标题、切换配色、拖动滑块，左侧画布会同步更新。「随机风景」更换山形和光源高度，「重置」还原画面并保留深浅色偏好。
 
+## 在已有引擎中复用控件
+
+已有窗口、事件循环和渲染器的应用可以用 `default-features = false` 依赖
+Luma。实现 [`controls::ControlPainter`](src/controls.rs) 的 `rounded` 和
+`line`，即可向自己的画布提交图形。圆形默认使用圆角矩形，也可以覆盖
+`circle`。坐标使用逻辑像素，颜色使用 sRGB `0xRRGGBB`。
+
+- `controls::checkbox` 返回标签可用区域，宿主可以继续用自己的字体排版。
+- `controls::input_frame` 和 `controls::button_color` 使用宿主传入的主题与交互状态。
+- `controls::SliderTrack` 由局部矩形创建。用 `fraction_at` 处理拖动，再用
+  `paint` 绘制同一条轨道。宿主决定取值范围、步长和指针捕获。
+- `Scrollbars::position` 计算可视区域和偏移，`ScrollTrack::paint` 提交滚动条。
+  事件直接驱动的宿主可在应用最后一次移动后用 `cancel` 清除捕获，并重新登记轨道。
+
+[自绘后端测试](tests/controls.rs) 展示了如何在无窗口环境下记录和验证这些命令。
+常规 Luma 应用仍使用 `Ui` 的布局、动画、键盘和输入法处理。
+
 ## 在自己的应用里使用
 
 在应用的 `Cargo.toml` 中添加本地路径依赖，按实际目录调整路径。

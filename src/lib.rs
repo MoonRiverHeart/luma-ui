@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod color;
+pub mod controls;
 #[cfg(feature = "desktop")]
 mod desktop;
 mod input;

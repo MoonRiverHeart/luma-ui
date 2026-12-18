@@ -1,5 +1,6 @@
 use crate::{
     Color, Event, Key, Painter, Rect, Text, Ui,
+    controls::{self, SliderTrack},
     input::{Editor, Kind},
 };
 use std::ops::RangeInclusive;
@@ -61,14 +62,7 @@ impl Ui<'_> {
         let width = self.paint.measure(label, text) + gap;
         let r = self.allocate(width + 40., 44.);
         self.clickable(r, |p, hover, down| {
-            let bg = if down && hover {
-                t.pressed
-            } else if hover {
-                t.hover
-            } else {
-                t.accent
-            };
-            p.rounded(r, 10., bg);
+            p.rounded(r, 10., controls::button_color(t, hover, down));
             if let Some(icon) = icon {
                 icon(p, r.cx() - width / 2. + 9., r.cy(), text.color);
             }
@@ -91,43 +85,34 @@ impl Ui<'_> {
     fn toggle(&mut self, label: &str, value: &mut bool, switch: bool) -> bool {
         let t = self.theme;
         let style = Text::new(15., t.text);
-        let w = self.paint.measure(label, style) + if switch { 56. } else { 32. };
+        let w = self.paint.measure(label, style)
+            + if switch {
+                56.
+            } else {
+                controls::CHECK_LABEL_OFFSET + 4.
+            };
         let r = self.allocate(w, 28.);
         let progress = self.animate(
             u8::from(*value) as f32,
             std::time::Duration::from_millis(140),
         );
         let changed = self.clickable(r, |p, hover, _| {
-            let color = if hover && switch && !*value {
-                t.muted
-            } else if hover {
-                t.hover
-            } else {
-                crate::mix(t.border, t.accent, progress)
-            };
-            let cy = r.cy();
             if switch {
+                let color = if hover && !*value {
+                    t.muted
+                } else if hover {
+                    t.hover
+                } else {
+                    crate::mix(t.border, t.accent, progress)
+                };
+                let cy = r.cy();
                 let x = r.right() - 42.;
                 p.text(Rect::new(r.x, r.y, r.w - 48., r.h), label, style);
                 p.rounded(Rect::new(x, cy - 12., 42., 24.), 12., color);
                 p.circle(x + 12. + 18. * progress, cy, 9., 0xffffff);
             } else {
-                let box_rect = Rect::new(r.x, cy - 9.5, 19., 19.);
-                p.rounded(box_rect, 5., color);
-                if *value {
-                    p.line(
-                        &[
-                            (r.x + 4.5, cy),
-                            (r.x + 8., cy + 3.5),
-                            (r.x + 14.5, cy - 3.5),
-                        ],
-                        2.,
-                        0xffffff,
-                    );
-                } else {
-                    p.rounded(box_rect.inset(1.5), 3.5, t.surface);
-                }
-                p.text(Rect::new(r.x + 28., r.y, r.w - 28., r.h), label, style);
+                let text_rect = controls::checkbox(p, r, t, *value, hover, progress);
+                p.text(text_rect, label, style);
             }
         });
         if changed {
@@ -181,8 +166,7 @@ impl Ui<'_> {
         if response.ring {
             self.ring(r);
         }
-        let start = r.x + 10.;
-        let width = (r.w - 20.).max(1.);
+        let track = SliderTrack::new(r);
         let old = *value;
         let span = hi - lo;
         if !span.is_finite() {
@@ -194,7 +178,7 @@ impl Ui<'_> {
             (*value - lo) / span
         };
         if let Some(x) = response.drag {
-            fraction = (x - start) / width;
+            fraction = track.fraction_at(x);
         }
         for &(_, key) in self.input.keys.iter().filter(|(id, _)| *id == response.id) {
             match key {
@@ -214,28 +198,12 @@ impl Ui<'_> {
         {
             *value = lo + fraction * span;
         }
-        let x = start + width * fraction;
-        let track = Rect::new(r.x, r.cy() - 3., r.w, 6.);
-        self.paint.rounded(track, 3., self.theme.soft);
-        self.paint.rounded(
-            Rect {
-                w: x - r.x,
-                ..track
-            },
-            3.,
-            self.theme.accent,
+        track.paint(
+            &mut self.paint,
+            self.theme,
+            fraction,
+            response.hover || response.pressed,
         );
-        self.paint.circle(
-            x,
-            r.cy(),
-            if response.hover || response.pressed {
-                11.
-            } else {
-                10.
-            },
-            self.theme.accent,
-        );
-        self.paint.circle(x, r.cy(), 6., 0xffffff);
         self.input.redraw |= old != *value;
         old != *value
     }
@@ -245,17 +213,7 @@ impl Ui<'_> {
         let r = self.allocate(220., 42.);
         let response = self.input.register(r, Kind::Edit);
         let t = self.theme;
-        let color = if response.focused || response.hover {
-            t.accent
-        } else {
-            t.border
-        };
-        self.paint.rounded(r, 9., color);
-        self.paint.rounded(
-            r.inset(if response.focused { 1.8 } else { 1. }),
-            8.,
-            t.surface,
-        );
+        controls::input_frame(&mut self.paint, r, t, response.hover, response.focused);
         let inner = Rect::new(r.x + 13., r.y, r.w - 26., r.h);
         let style = Text::new(15., t.text);
         let Some(editor) = self.input.editors.get_mut(&response.id) else {

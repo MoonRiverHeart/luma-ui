@@ -1,6 +1,6 @@
 //! Pointer capture belongs to the window. Use the last displayed tracks on
 //! mouse-down, even when press, move and release arrive between two frames.
-use crate::{Rect as R, Ui, mix};
+use crate::{Rect as R, Theme, Ui, controls::ControlPainter, mix};
 
 #[derive(Clone, Copy)]
 pub struct ScrollTrack {
@@ -128,19 +128,25 @@ impl Scrollbars {
             ui.clickable(track.hit, |_, h, _| hover = h);
             let active = self.drag.is_some_and(|d| d.hit == track.hit);
             let (over, down) = ui.control_motion(track.hit, (hover || active, active));
-            let width = 4. + 3. * over;
-            let x = track.hit.cx() - width / 2.;
-            if over > 0.01 {
-                ui.paint.rounded(
-                    R::new(x, track.hit.y, width, track.hit.h),
-                    width / 2.,
-                    mix(t.background, t.border, 0.42 * over),
-                );
-            }
-            let color = mix(mix(t.border, t.muted, 0.32 + 0.5 * over), t.accent, down);
-            ui.paint
-                .rounded(R::new(x, track.top, width, track.height), width / 2., color);
+            track.paint(&mut ui.paint, t, over, down);
         }
+    }
+}
+
+impl ScrollTrack {
+    /// over 和 down 为悬停和按压动画的进度（0 到 1）。
+    pub fn paint(&self, p: &mut impl ControlPainter, t: Theme, over: f32, down: f32) {
+        let width = 4. + 3. * over;
+        let x = self.hit.cx() - width / 2.;
+        if over > 0.01 {
+            p.rounded(
+                R::new(x, self.hit.y, width, self.hit.h),
+                width / 2.,
+                mix(t.background, t.border, 0.42 * over),
+            );
+        }
+        let color = mix(mix(t.border, t.muted, 0.32 + 0.5 * over), t.accent, down);
+        p.rounded(R::new(x, self.top, width, self.height), width / 2., color);
     }
 }
 
