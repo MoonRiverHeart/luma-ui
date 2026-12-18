@@ -48,12 +48,13 @@ public final class LumaView extends View {
             android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.displayCutout()
                     | WindowInsets.Type.systemBars());
             safeInsets(handle, safe.left, safe.top, safe.right, safe.bottom);
-        } else if (Build.VERSION.SDK_INT >= 28) {
-            DisplayCutout cutout = insets.getDisplayCutout();
+        } else {
+            int top = insets.getSystemWindowInsetTop();
+            DisplayCutout cutout = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
             if (cutout == null) {
-                safeInsets(handle, 0, 0, 0, 0);
+                safeInsets(handle, 0, top, 0, 0);
             } else {
-                safeInsets(handle, cutout.getSafeInsetLeft(), cutout.getSafeInsetTop(),
+                safeInsets(handle, cutout.getSafeInsetLeft(), Math.max(top, cutout.getSafeInsetTop()),
                         cutout.getSafeInsetRight(), cutout.getSafeInsetBottom());
             }
         }

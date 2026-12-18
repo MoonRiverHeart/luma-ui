@@ -1,4 +1,6 @@
 #include <napi/native_api.h>
+#include <multimedia/image_framework/image/pixelmap_native.h>
+#include <stdlib.h>
 #include <string.h>
 #include "luma.h"
 
@@ -78,18 +80,64 @@ static napi_value touch(napi_env env, napi_callback_info info) {
     return number(env, luma_touch(ids[0], ids[1], ids[2], xy[0], xy[1]));
 }
 
-static napi_value render(napi_env env, napi_callback_info info) {
-    uint32_t args[3];
+typedef struct {
+    uint32_t view, width, height;
     double density;
-    if (!arguments(env, info, 4, 3, args, &density)) return NULL;
-    const uint8_t *src = luma_render(args[0], args[1], args[2], density);
-    if (!src) return NULL;
-    size_t len = (size_t)args[1] * args[2] * 4;
-    void *dst;
-    napi_value pixels;
-    if (napi_create_arraybuffer(env, len, &dst, &pixels) != napi_ok) return NULL;
-    memcpy(dst, src, len);
-    return pixels;
+    OH_PixelmapNative *target;
+    napi_ref keep_alive;
+    napi_async_work work;
+    napi_deferred done;
+    int32_t result;
+} Frame;
+
+static int32_t write_pixels(void *target, const uint8_t *src, size_t len) {
+    // Write directly into the inactive, editable PixelMap. No JS frame buffer.
+    if (OH_PixelmapNative_WritePixels(target, (uint8_t *)src, len) != IMAGE_SUCCESS) return -1;
+    return src[0] < 128;
+}
+
+static void draw_frame(napi_env env, void *data) {
+    Frame *f = data;
+    f->result = luma_render_into(f->view, f->width, f->height, f->density, f->target, write_pixels);
+}
+
+static void release_frame(napi_env env, Frame *f) {
+    if (f->target) OH_PixelmapNative_Release(f->target);
+    if (f->keep_alive) napi_delete_reference(env, f->keep_alive);
+    if (f->work) napi_delete_async_work(env, f->work);
+    free(f);
+}
+
+static void present_frame(napi_env env, napi_status status, void *data) {
+    Frame *f = data;
+    int32_t result = status == napi_ok ? f->result : -1;
+    napi_deferred done = f->done;
+    release_frame(env, f);
+    napi_resolve_deferred(env, done, number(env, result));
+}
+
+static napi_value render(napi_env env, napi_callback_info info) {
+    napi_value args[5], promise, name;
+    size_t count = 5;
+    Frame *f = calloc(1, sizeof(*f));
+    if (!f || napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 5 ||
+        napi_get_value_uint32(env, args[0], &f->view) != napi_ok ||
+        napi_get_value_uint32(env, args[1], &f->width) != napi_ok ||
+        napi_get_value_uint32(env, args[2], &f->height) != napi_ok ||
+        napi_get_value_double(env, args[3], &f->density) != napi_ok ||
+        napi_create_reference(env, args[4], 1, &f->keep_alive) != napi_ok ||
+        OH_PixelmapNative_ConvertPixelmapNativeFromNapi(env, args[4], &f->target) != IMAGE_SUCCESS ||
+        napi_create_string_utf8(env, "LumaFrame", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_async_work(env, NULL, name, draw_frame, present_frame, f, &f->work) != napi_ok ||
+        napi_create_promise(env, &f->done, &promise) != napi_ok) {
+        if (f) release_frame(env, f);
+        napi_throw_error(env, NULL, "Unable to prepare Luma frame");
+        return NULL;
+    }
+    if (napi_queue_async_work(env, f->work) != napi_ok) {
+        present_frame(env, napi_generic_failure, f);
+    }
+    return promise;
 }
 
 static napi_value init(napi_env env, napi_value exports) {

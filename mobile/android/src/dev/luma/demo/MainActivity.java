@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("image/*"), 1);
         setContentView(surface);
-        enterFullscreen();
+        configureBars();
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
@@ -83,24 +83,25 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void enterFullscreen() {
+    private void configureBars() {
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController bars = getWindow().getInsetsController();
             if (bars == null) return;
             bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            bars.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+            bars.show(WindowInsets.Type.statusBars());
+            bars.hide(WindowInsets.Type.navigationBars());
         } else {
             View decor = getWindow().getDecorView();
-            decor.setSystemUiVisibility(decor.getSystemUiVisibility()
+            decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_FULLSCREEN)
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) enterFullscreen();
+        if (focused) configureBars();
     }
 
     @Override protected void onStop() {

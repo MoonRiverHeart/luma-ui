@@ -52,13 +52,14 @@ if surface.touch(1, TouchPhase::End, 100., 118.) {
 - 用 `ui.bounds()` 绘制全屏背景，用 `ui.content_bounds()` 布局需要避开挖孔和系统栏的内容。两者都使用逻辑像素。默认控件在安全区内再留 20 个逻辑像素的边距。
 - 将 `MobileSurface` 和业务状态保存在视图的整个生命周期内。先绘制一次，后续触摸按上一帧控件位置命中。小控件在空白处扩展至至少 44 × 44 个逻辑像素，优先选择直接命中的控件。
 - `touch` 接收相对视图原点的物理像素。也可向 `event` 传入逻辑坐标的 `Event::Touch`。一次只捕获第一根手指，系统中断时传 `Cancel`。
-- `render` 返回按行排列、预乘 Alpha 的 RGBA8 数据，每行 `width * 4` 字节。宿主在下一次修改视图前完成拷贝。原生接口见 [luma.h](include/luma.h)，所有调用必须在创建该视图的 UI 线程上完成。
+- `render` 返回按行排列、预乘 Alpha 的 RGBA8 数据，每行 `width * 4` 字节。宿主在下一次修改视图前完成拷贝。默认在创建视图的 UI 线程上调用 [C 接口](include/luma.h)。
+- 后台绘制可用 `luma_render_into`。同一视图一次只提交一帧，完成前将触摸事件暂存在宿主端，除销毁外不要调用该视图的其他接口。写入回调须同步复制像素，不能保存像素指针或在回调内重入该视图。
 - `redraw_after()` 返回 `None` 时等待输入或尺寸变化，零延迟请求下一帧。进入后台调用 `suspend()` 释放帧缓存，恢复时重新绘制。尺寸或密度变化会清除上一帧的触摸状态。
 - 示例内嵌 [Noto Sans CJK SC 子集](assets/OFL.txt)，只含演示文本需要的字形和可打印 ASCII。新增文字时请替换为覆盖所需字符的授权字体，并同步更新随包提供的字体许可。首版没有接入系统软键盘、多指手势或原生辅助功能树。
 
 ## Android
 
-[示例 Activity](android/src/dev/luma/demo/MainActivity.java) 默认使用[沉浸式全屏](https://developer.android.com/develop/ui/views/layout/immersive)，从边缘滑动可临时显示系统栏。嵌入自己的应用时，可由宿主决定是否隐藏系统栏。
+[示例 Activity](android/src/dev/luma/demo/MainActivity.java) 使用[边到边布局](https://developer.android.com/develop/ui/views/layout/edge-to-edge)，保留透明状态栏，隐藏底部导航栏。从底部滑动可临时显示导航栏。`LumaView` 根据背景明暗切换系统图标颜色，并把可见系统栏和开孔的边距传给 Rust。
 
 需要 Android SDK Platform 36、Build Tools 36.0.0、NDK r27d、JDK 17 或更高版本和 zip。设置 `ANDROID_HOME` 指向 SDK。使用其他安装目录时可分别设置 `ANDROID_NDK_HOME`、`ANDROID_BUILD_TOOLS` 和 `ANDROID_PLATFORM_JAR`。
 
@@ -93,14 +94,18 @@ mobile/ios/package-app.sh
 应用输出到 `target/ios/`。将框架集成到其他应用时可按以下步骤操作。
 
 1. 在 Xcode 创建 iOS 15+ 的 SwiftUI App。选择 **File → Add Package Dependencies → Add Local**，选中含 `Package.swift` 的 `mobile/ios` 或已解压的包目录，添加 `LumaUI` 产品。
-2. 用 [LumaDemoApp.swift](ios/Example/LumaDemoApp.swift) 替换默认应用入口。示例隐藏状态栏，并在 iOS 16 及以上请求[自动隐藏系统覆盖层](https://developer.apple.com/documentation/swiftui/view/persistentsystemoverlays(_:))。UIKit 项目可直接创建 `LumaView(frame: .zero)` 并约束到父视图的四条边。
+2. 用 [LumaDemoApp.swift](ios/Example/LumaDemoApp.swift) 替换默认应用入口。示例保留系统[状态栏](https://developer.apple.com/documentation/swiftui/view/statusbarhidden(_:))，通过 `onDarkModeChange` 同步 SwiftUI 配色。UIKit 项目可直接创建 `LumaView(frame: .zero)` 并约束到父视图的四条边。
 3. 选择模拟器运行，或用自己的开发团队签名后在真机调试。
 
 [Swift Package](ios/Package.swift) 包含真机 arm64 和模拟器 arm64 / x86_64 的 [XCFramework](https://developer.apple.com/documentation/Xcode/distributing-binary-frameworks-as-swift-packages)。脚本默认调用 `lipo`，也可用 `LIPO` 指定等效工具。设置 `LLVM_OBJCOPY` 可去掉静态库中附带的 LLVM 位码。发布包内置示例的 Rust 逻辑，修改 Rust 代码后需重建。
 
 ## HarmonyOS NEXT 和 OpenHarmony
 
-[示例入口](harmony/entry/src/main/ets/entryability/EntryAbility.ets) 通过[窗口接口](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/arkts-apis-window-window/) 请求全屏。页面监听避让区变化，在系统保留导航栏的窗口模式下相应调整控件位置。
+[示例入口](harmony/entry/src/main/ets/entryability/EntryAbility.ets) 加载页面的同时通过[窗口接口](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/arkts-apis-window-window/) 保留顶部状态栏，隐藏底部导航指示条。页面监听避让区变化，在系统保留导航栏的窗口模式下相应调整控件位置。
+
+启动窗口与页面占位图使用相同的背景和图标。第一张界面图像加载完成后，页面调用 [`removeStartingWindow()`](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/arkts-apis-window-windowstage/) 移除启动窗口。该功能需要保留 `module.json5` 中的 `enable.remove.starting.window` 配置。
+
+连续拖动时，页面通过 [`postFrameCallback`](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/arkts-apis-uicontext-uicontext) 合并移动事件，保留按下、松开和取消。后台线程将 Rust 渲染结果写入备用 `PixelMap`，完成后再交换显示。旋转屏幕时丢弃旧尺寸的绘制结果，进入后台时释放帧缓存。
 
 [ArkUI 页面](harmony/entry/src/main/ets/pages/Index.ets) 通过 [N-API](harmony/bridge.c) 加载两种架构的 `libluma.so`。工程使用 Stage 模型。构建环境见 [Rust 的 OpenHarmony 目标说明](https://doc.rust-lang.org/stable/rustc/platform-support/openharmony.html)。
 

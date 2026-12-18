@@ -6,6 +6,8 @@ import LumaCore
 public final class LumaView: UIView {
     private let handle = luma_create()
     private var wake: DispatchWorkItem?
+    public var onDarkModeChange: ((Bool) -> Void)?
+    private var dark = false
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -64,6 +66,11 @@ public final class LumaView: UIView {
         guard w > 0, h > 0, w <= 16384, h <= 16384 else { return }
         updateInsets(scale)
         guard let ptr = luma_render(handle, UInt32(w), UInt32(h), Float(scale)) else { return }
+        let isDark = ptr[0] < 128
+        if dark != isDark {
+            dark = isDark
+            DispatchQueue.main.async { [weak self] in self?.onDarkModeChange?(isDark) }
+        }
 
         // UIKit may retain the image after draw returns. Snapshot the Rust buffer.
         let data = Data(bytes: ptr, count: w * h * 4) as CFData

@@ -8,7 +8,7 @@ for pair in aarch64:arm64-v8a x86_64:x86_64; do
     out="mobile/harmony/entry/libs/${pair#*:}"
     mkdir -p "$out"
     "$bin/$triple-clang" -shared -fPIC -Os -I mobile/include mobile/harmony/bridge.c \
-        "target/$triple/release/libluma_mobile.a" -lace_napi.z -lm -ldl \
+        "target/$triple/release/libluma_mobile.a" -lace_napi.z -lpixelmap -lm -ldl \
         -Wl,--exclude-libs,ALL,--gc-sections,-z,defs,-soname,libluma.so -o "$out/libluma.so"
     "$bin/llvm-strip" --strip-unneeded "$out/libluma.so"
 done

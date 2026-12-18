@@ -1,11 +1,12 @@
 #ifndef LUMA_MOBILE_H
 #define LUMA_MOBILE_H
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Use a view only on its creating UI thread. A zero handle means failure.
+// Use the creating UI thread except for luma_render_into. Zero means creation failed.
 uint32_t luma_create(void);
 void luma_destroy(uint32_t view);
 void luma_suspend(uint32_t view);
@@ -18,6 +19,11 @@ void luma_set_safe_insets(uint32_t view, uint32_t left, uint32_t top, uint32_t r
 // Render the entire view, including system bar regions. Copy width*height*4 bytes before the next
 // render, suspend or destroy. The buffer is premultiplied RGBA8, row-major.
 const uint8_t* luma_render(uint32_t view, uint32_t width, uint32_t height, float density);
+// Worker variant. Only one outstanding frame per view. Do not access the view
+// until completion, except to destroy it. The callback must copy synchronously,
+// must not call back into the view, and may not retain the pixel pointer.
+int32_t luma_render_into(uint32_t view, uint32_t width, uint32_t height, float density,
+                         void *target, int32_t (*write)(void *, const uint8_t *, size_t));
 // Time in milliseconds to the next frame. -1 sleeps until input or resize.
 int32_t luma_delay(uint32_t view);
 enum { LUMA_DOWN = 0, LUMA_MOVE = 1, LUMA_UP = 2, LUMA_CANCEL = 3 };

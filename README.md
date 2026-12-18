@@ -160,7 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Android、iOS 和鸿蒙
 
-移动端示例共用 [Rust 界面](mobile/src/app.rs)。背景铺满屏幕，控件避开刘海和挖孔。顶部可切换风景和 [RGBA 调色板](docs/rgba-android.png)。竖屏时，风景画布随屏幕增高，设置面板靠近底部。横屏时，两者并排显示。下图来自 Android 15 模拟器。
+移动端示例共用 [Rust 界面](mobile/src/app.rs)。背景铺满屏幕，顶部显示系统状态栏，图标颜色随深浅主题切换。控件避开状态栏、刘海和挖孔。顶部可切换风景和 [RGBA 调色板](docs/rgba-android.png)。竖屏时，风景画布随屏幕增高，设置面板靠近底部。横屏时，两者并排显示。下图来自 Android 15 模拟器。
 
 <img src="docs/android.png" alt="竖屏浅色界面" width="22%"> <img src="docs/android-wide.png" alt="横屏深色界面" width="73%">
 

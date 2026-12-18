@@ -1,27 +1,92 @@
 import { image } from '@kit.ImageKit';
+import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { window } from '@kit.ArkUI';
+import { window, FrameCallback } from '@kit.ArkUI';
 import luma from 'libluma.so';
+
+class NextFrame extends FrameCallback {
+  private draw: () => void;
+
+  constructor(draw: () => void) {
+    super();
+    this.draw = draw;
+  }
+
+  onFrame(_time: number): void {
+    this.draw();
+  }
+}
+
+interface PointerSample {
+  phase: number;
+  id: number;
+  x: number;
+  y: number;
+}
+
+interface SelectedImage {
+  width: number;
+  height: number;
+  bytes: ArrayBuffer;
+}
 
 @Entry
 @Component
 struct Index {
   @State private pixels: image.PixelMap | undefined = undefined;
+  private back: image.PixelMap | undefined = undefined;
   private viewId: number = 0;
   private w: number = 0;
   private h: number = 0;
+  private density: number = 1;
+  private revision: number = 0;
+  private displayedRevision: number = -1;
   private timer: number = -1;
   private visible: boolean = true;
+  private starting: boolean = true;
+  private scheduled: boolean = false;
+  private rendering: boolean = false;
+  private suspendAfterFrame: boolean = false;
+  private dirty: boolean = false;
+  private insetsDirty: boolean = true;
+  private events: PointerSample[] = [];
+  private finger: number = -1;
+  private selected: SelectedImage | undefined = undefined;
+  @State private dark: boolean = false;
+  private styled: boolean = false;
   private host: window.Window | undefined = undefined;
   private onAvoidArea = (): void => {
-    this.updateInsets();
-    this.draw();
+    this.insetsDirty = true;
+    this.requestFrame();
   };
+
+  // Keep the system launch window until ArkUI has loaded the first real frame.
+  private revealPage(): void {
+    if (!this.starting) return;
+    this.starting = false;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    context?.windowStage?.removeStartingWindow().catch(() => console.warn('Launch window already closed'));
+  }
+
+  private styleBars(dark: boolean): void {
+    const host = this.host;
+    if (!host || (this.styled && dark === this.dark)) return;
+    this.styled = true;
+    this.dark = dark;
+    host.setWindowSystemBarProperties({
+      statusBarColor: '#00000000',
+      statusBarContentColor: dark ? '#FFFFFF' : '#202339'
+    }).catch(() => {
+      this.styled = false;
+      console.warn('Status bar style unchanged');
+    });
+  }
 
   private updateInsets(): void {
     const host = this.host;
-    if (!host) return;
+    if (!host || !this.insetsDirty) return;
+    this.insetsDirty = false;
     const cutout = host.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
     const bars = host.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
     const nav = host.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
@@ -38,7 +103,7 @@ struct Index {
     if (name) {
       this.host = window.findWindow(name);
       this.host.on('avoidAreaChange', this.onAvoidArea);
-      this.updateInsets();
+      this.styleBars(false);
     }
   }
 
@@ -52,14 +117,128 @@ struct Index {
 
   onPageHide(): void {
     this.visible = false;
+    this.revision++;
     clearTimeout(this.timer);
+    this.scheduled = false;
+    this.finger = -1;
+    this.events = [];
+    this.selected = undefined;
     this.pixels = undefined;
-    luma.suspend(this.viewId);
+    this.back = undefined;
+    if (this.rendering) this.suspendAfterFrame = true;
+    else luma.suspend(this.viewId);
   }
 
   onPageShow(): void {
     this.visible = true;
-    this.draw();
+    this.insetsDirty = true;
+    this.requestFrame();
+  }
+
+  private requestFrame(redraw: boolean = true): void {
+    if (redraw) {
+      clearTimeout(this.timer);
+      this.dirty = true;
+    }
+    if (!this.visible || !this.viewId || !this.w || !this.h || this.scheduled || this.rendering) return;
+    this.scheduled = true;
+    const revision = this.revision;
+    this.getUIContext().postFrameCallback(new NextFrame(() => {
+      if (revision !== this.revision) return;
+      this.scheduled = false;
+      this.draw();
+    }));
+  }
+
+  private async draw(): Promise<void> {
+    if (this.rendering || !this.visible || !this.viewId || !this.w || !this.h) return;
+    const id = this.viewId;
+    const revision = this.revision;
+    this.rendering = true;
+    let redraw = this.dirty;
+    this.dirty = false;
+    try {
+      try {
+        this.updateInsets();
+      } catch {
+        console.warn('Avoid areas unavailable in this window mode');
+      }
+      const selected = this.selected;
+      if (selected) {
+        this.selected = undefined;
+        luma.loadImage(id, selected.width, selected.height, selected.bytes);
+      }
+      for (const point of this.events) {
+        if (luma.touch(id, point.phase, point.id, point.x, point.y)) redraw = true;
+      }
+      this.events = [];
+      if (!redraw) return;
+      clearTimeout(this.timer);
+      // Only the back buffer may be written while ArkUI displays the front.
+      const target = this.back ?? image.createPixelMapSync({
+        size: { width: this.w, height: this.h },
+        editable: true,
+        pixelFormat: image.PixelMapFormat.RGBA_8888
+      });
+      this.back = undefined;
+      const result = await luma.render(id, this.w, this.h, this.density, target);
+      if (revision !== this.revision || !this.visible || id !== this.viewId) return;
+      if (result < 0) {
+        this.revealPage();
+        console.error('Luma frame could not be written');
+        return;
+      }
+      this.back = this.displayedRevision === revision ? this.pixels : undefined;
+      this.pixels = target;
+      this.displayedRevision = revision;
+      this.styleBars(result === 1);
+      if (luma.takeImageRequest(id)) this.chooseImage(id);
+      const wait = luma.delay(id);
+      if (wait >= 0 && wait <= 16) this.dirty = true;
+      else if (wait > 16) this.timer = setTimeout(() => this.requestFrame(), wait);
+    } catch {
+      this.revealPage();
+      console.error('Luma frame failed');
+    } finally {
+      this.rendering = false;
+      if (this.suspendAfterFrame) {
+        this.suspendAfterFrame = false;
+        if (this.viewId === id) luma.suspend(id);
+      }
+      if (this.visible && (this.dirty || this.events.length)) this.requestFrame(false);
+    }
+  }
+
+  private dispatch(event: TouchEvent): void {
+    let phase: number;
+    switch (event.type) {
+      case TouchType.Down: phase = 0; break;
+      case TouchType.Move: phase = 1; break;
+      case TouchType.Up: phase = 2; break;
+      case TouchType.Cancel:
+        if (this.finger >= 0) {
+          this.events.push({ phase: 3, id: this.finger, x: 0, y: 0 });
+          this.finger = -1;
+          this.requestFrame(false);
+        }
+        return;
+      default: return;
+    }
+    for (const p of event.changedTouches) {
+      if (phase === 0 && this.finger < 0) this.finger = p.id;
+      if (this.finger !== p.id) continue;
+      if (phase === 2) this.finger = -1;
+      const sample: PointerSample = {
+        phase: phase, id: p.id, x: p.x * this.density, y: p.y * this.density
+      };
+      const last = this.events.length - 1;
+      if (phase === 1 && last >= 0 && this.events[last].phase === 1 && this.events[last].id === p.id) {
+        this.events[last] = sample;
+      } else {
+        this.events.push(sample);
+      }
+    }
+    if (this.events.length) this.requestFrame(false);
   }
 
   private async chooseImage(id: number): Promise<void> {
@@ -87,8 +266,8 @@ struct Index {
       const bytes = new ArrayBuffer(width * height * 4);
       await pixels.readPixelsToBuffer(bytes);
       if (id === this.viewId) {
-        luma.loadImage(id, width, height, bytes);
-        this.draw();
+        this.selected = { width: width, height: height, bytes: bytes };
+        this.requestFrame();
       }
     } catch {
       console.warn('No image selected or image could not be loaded');
@@ -99,53 +278,34 @@ struct Index {
     }
   }
 
-  private draw(): void {
-    clearTimeout(this.timer);
-    if (!this.visible || this.viewId === 0 || this.w < 1 || this.h < 1) return;
-    const data = luma.render(this.viewId, this.w, this.h, vp2px(1));
-    if (data === undefined) return;
-    this.pixels = image.createPixelMapSync(data, {
-      size: { width: this.w, height: this.h },
-      srcPixelFormat: image.PixelMapFormat.RGBA_8888,
-      pixelFormat: image.PixelMapFormat.RGBA_8888
-    });
-    const wait = luma.delay(this.viewId);
-    if (luma.takeImageRequest(this.viewId)) this.chooseImage(this.viewId);
-    if (wait >= 0) {
-      this.timer = setTimeout(() => { this.draw(); }, wait);
-    }
-  }
-
-  private dispatch(event: TouchEvent): void {
-    let phase: number = 3;
-    switch (event.type) {
-      case TouchType.Down: phase = 0; break;
-      case TouchType.Move: phase = 1; break;
-      case TouchType.Up: phase = 2; break;
-      case TouchType.Cancel: phase = 3; break;
-      default: return;
-    }
-    let dirty: boolean = false;
-    for (let i = 0; i < event.changedTouches.length; i++) {
-      const point = event.changedTouches[i];
-      if (luma.touch(this.viewId, phase, point.id, vp2px(point.x), vp2px(point.y))) dirty = true;
-    }
-    if (dirty) this.draw();
-  }
-
   build() {
     Stack() {
       if (this.pixels !== undefined) {
-        Image(this.pixels).width('100%').height('100%').objectFit(ImageFit.Fill)
+        Image(this.pixels).syncLoad(true).width('100%').height('100%').objectFit(ImageFit.Fill)
+          .onComplete(() => this.revealPage())
+          .onError(() => this.revealPage())
+      } else {
+        Image($r('app.media.app_icon')).syncLoad(true).width(80).height(80)
       }
     }
+    .backgroundColor(this.dark ? '#141520' : $r('app.color.launch'))
     .width('100%').height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
     .onAreaChange((_previous: Area, current: Area) => {
-      this.w = Math.round(vp2px(Number(current.width)));
-      this.h = Math.round(vp2px(Number(current.height)));
-      this.updateInsets();
-      this.draw();
+      const density = vp2px(1);
+      const w = Math.round(Number(current.width) * density);
+      const h = Math.round(Number(current.height) * density);
+      if (w === this.w && h === this.h && density === this.density) return;
+      this.w = w;
+      this.h = h;
+      this.density = density;
+      this.revision++;
+      this.scheduled = false;
+      this.back = undefined;
+      this.events = [];
+      this.finger = -1;
+      this.insetsDirty = true;
+      this.requestFrame();
     })
     .onTouch((event: TouchEvent) => this.dispatch(event))
   }
