@@ -22,14 +22,14 @@ cargo run --locked --features snapshot --example workbench -- --snapshot workben
 | 模块 | 即时模式入口 | 自绘宿主可直接使用的行为 |
 | --- | --- | --- |
 | [tree](src/tree.rs) | `Ui::tree` | 用稳定键管理层级、展开和标记，按可见顺序取范围，布局时仅生成视口内的行 |
-| [dock](src/dock.rs) | `Ui::dock_split`、`Ui::dock_tabs` | 分栏约束、拖拽捕获、重排和跨标签组移动，内容按 ID 由应用持有 |
+| [dock](src/dock.rs) | `Ui::dock_split`、`Ui::dock_tabs` | 分栏约束、拖拽捕获、窄栏翻页、重排和跨标签组移动，内容按 ID 由应用持有 |
 | [grid](src/grid.rs) | `Grid::visible`、`Grid::hit` | 按视口布局素材格子，滚动后绘制和指针命中共用坐标 |
 | [workspace](src/workspace.rs) | `Fold::apply` | 分开保存展开比例与折叠状态，计算投放目标和浮窗边界 |
 | [inspector](src/inspector.rs) | `Ui::property`、`Ui::inspector`、`Ui::inspector_section`、`Ui::empty_selection` | 字段分组、自适应分量布局、空状态和只读策略，编辑草稿通过校验后再提交 |
 | [color_picker](src/color_picker.rs) | `Ui::rgba_picker` | 四通道滑轨、透明度棋盘预览、十六进制输入校验和 HSV 转换 |
 | [viewport](src/viewport.rs) | `Ui::viewport`、`Ui::image_viewport` | 留边、裁剪、物理像素尺寸与屏幕点到源图 UV 的双向映射 |
 
-这些模块可以关闭默认功能使用。应用负责模型的生命周期和业务操作，例如将一次有效的属性变更写入撤销栈。跨标签组移动时请为每个内容页提供唯一、稳定的键。分栏、树和绘制接口都使用逻辑坐标，宿主在输入与绘制边界处理缩放。
+这些模块可以关闭默认功能使用。应用负责模型的生命周期和业务操作，例如将一次有效的属性变更写入撤销栈。跨标签组移动时请为每个内容页提供唯一、稳定的键。标签栏空间不足时会显示翻页箭头，键盘和代码选择也会自动显示对应页面。宿主可设置逻辑宽度 `Tabs::min_width` 并用 `visible_range` 获取当前显示的标签索引。设为 0 可禁用翻页。分栏、树和绘制接口都使用逻辑坐标，宿主在输入与绘制边界处理缩放。
 
 ### 在自绘宿主中排版文字
 

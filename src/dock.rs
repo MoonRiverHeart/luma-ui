@@ -189,6 +189,9 @@ pub struct Tabs<Id> {
     tabs: Vec<Tab<Id>>,
     active: usize,
     grab: Option<Grab>,
+    page_press: Option<usize>,
+    /// Minimum logical width per tab. Set to zero to always fit one row.
+    pub min_width: f32,
     pub reorderable: bool,
     pub bar_height: f32,
     pub max_width: f32,
@@ -200,6 +203,8 @@ impl<Id> Default for Tabs<Id> {
             tabs: Vec::new(),
             active: 0,
             grab: None,
+            page_press: None,
+            min_width: 28.,
             reorderable: false,
             bar_height: 30.,
             max_width: 100.,
@@ -248,6 +253,7 @@ impl<Id> Tabs<Id> {
             return None;
         }
         self.grab = None;
+        self.page_press = None;
         let removed = self.tabs.remove(index);
         if self.active > index {
             self.active -= 1;
@@ -293,6 +299,7 @@ impl<Id> Tabs<Id> {
         }
         let tab = self.remove(index).unwrap();
         destination.grab = None;
+        destination.page_press = None;
         destination.active = at.min(destination.tabs.len());
         destination.tabs.insert(destination.active, tab);
         true
@@ -307,16 +314,47 @@ impl<Id> Tabs<Id> {
         Rect::new(area.x, bar.bottom(), area.w, area.h - bar.h)
     }
 
-    fn width(&self, area: Rect) -> f32 {
-        self.max_width
-            .max(0.)
-            .min(area.w / self.tabs.len().max(1) as f32)
+    // Page boundaries follow the selection. This keeps keyboard navigation,
+    // programmatic selection, resize and page transfer on the same geometry.
+    fn page(&self, area: Rect) -> (std::ops::Range<usize>, f32, f32) {
+        let count = self.tabs.len();
+        let min = self.min_width.clamp(0., self.max_width.max(0.));
+        let paged = count > 1 && area.w < min * count as f32;
+        let arrow = if paged { 22_f32.min(area.w * 0.25) } else { 0. };
+        let space = (area.w - arrow * 2.).max(0.);
+        let slots = if paged {
+            ((space / min) as usize).max(1)
+        } else {
+            count.max(1)
+        };
+        let start = self.active / slots * slots;
+        let width = self.max_width.max(0.).min(space / slots as f32);
+        (start..(start + slots).min(count), arrow, width)
+    }
+
+    /// Indices with visible captions, in document order.
+    pub fn visible_range(&self, area: Rect) -> std::ops::Range<usize> {
+        self.page(area).0
+    }
+
+    fn page_target(&self, area: Rect, point: [f32; 2]) -> Option<usize> {
+        let (range, arrow, _) = self.page(area);
+        if arrow == 0. || !self.bar(area).contains(point) {
+            return None;
+        }
+        if point[0] < area.x + arrow {
+            range.start.checked_sub(1)
+        } else if point[0] >= area.right() - arrow && range.end < self.tabs.len() {
+            Some(range.end)
+        } else {
+            None
+        }
     }
 
     fn cell(&self, area: Rect, index: usize) -> Rect {
-        let width = self.width(area);
+        let (range, arrow, width) = self.page(area);
         Rect::new(
-            area.x + index as f32 * width,
+            area.x + arrow + (index - range.start) as f32 * width,
             area.y,
             width,
             self.bar(area).h,
@@ -329,12 +367,13 @@ impl<Id> Tabs<Id> {
     }
 
     pub fn hit(&self, area: Rect, point: [f32; 2]) -> Option<usize> {
-        let width = self.width(area);
-        if width == 0. || !self.bar(area).contains(point) {
+        let (range, arrow, width) = self.page(area);
+        let x = point[0] - area.x - arrow;
+        if width <= 0. || x < 0. || x >= area.w - 2. * arrow || !self.bar(area).contains(point) {
             return None;
         }
-        let index = ((point[0] - area.x) / width) as usize;
-        (index < self.tabs.len()).then_some(index)
+        let index = range.start + (x / width) as usize;
+        range.contains(&index).then_some(index)
     }
 
     fn close_hit(&self, area: Rect, index: usize, point: [f32; 2]) -> bool {
@@ -342,13 +381,14 @@ impl<Id> Tabs<Id> {
     }
 
     pub fn dragging(&self) -> bool {
-        self.grab.is_some()
+        self.grab.is_some() || self.page_press.is_some()
     }
 
     /// 按下和释放都位于关闭按钮才触发关闭。支持同帧内完成拖拽。
     pub fn handle(&mut self, area: Rect, event: Drag) -> Option<TabAction> {
         match event {
             Drag::Press(point) => {
+                self.page_press = self.page_target(area, point);
                 self.grab = self.hit(area, point).map(|index| Grab {
                     index,
                     start: point,
@@ -357,6 +397,15 @@ impl<Id> Tabs<Id> {
                 });
             }
             Drag::Move(point) | Drag::Release(point) => {
+                if let Some(target) = self.page_press {
+                    if matches!(event, Drag::Release(_)) {
+                        self.page_press = None;
+                        if self.page_target(area, point) == Some(target) && self.select(target) {
+                            return Some(TabAction::Select(target));
+                        }
+                    }
+                    return None;
+                }
                 let grab = self.grab?;
                 let release = matches!(event, Drag::Release(_));
                 if release {
@@ -399,7 +448,10 @@ impl<Id> Tabs<Id> {
                     }
                 }
             }
-            Drag::Cancel => self.grab = None,
+            Drag::Cancel => {
+                self.grab = None;
+                self.page_press = None;
+            }
         }
         None
     }
@@ -416,7 +468,24 @@ impl<Id> Tabs<Id> {
         let content = self.content(area);
         p.rounded(self.bar(area), 0., t.surface);
         p.rounded(content, 0., t.background);
-        for (index, tab) in self.tabs.iter().enumerate() {
+        let (range, arrow, _) = self.page(area);
+        if arrow > 0. {
+            let y = self.bar(area).cy();
+            let d = (arrow * 0.2).min(self.bar(area).h * 0.25);
+            for (x, direction, enabled) in [
+                (area.x + arrow * 0.5, -1., range.start > 0),
+                (area.right() - arrow * 0.5, 1., range.end < self.tabs.len()),
+            ] {
+                let dx = direction * d * 0.55;
+                p.line(
+                    &[(x - dx, y - d), (x + dx, y), (x - dx, y + d)],
+                    1.6,
+                    if enabled { t.text } else { t.border },
+                );
+            }
+        }
+        for index in range {
+            let tab = &self.tabs[index];
             let cell = self.cell(area, index);
             let active = index == self.active;
             let face = if active {

@@ -149,3 +149,40 @@ fn compact_tabs_share_font_size_and_leave_room_for_two_full_width_glyphs() {
         assert_eq!(next, 11);
     }
 }
+
+#[test]
+fn overflow_pages_use_actual_indices_and_keep_selection_visible() {
+    let area = Rect::new(10., 5., 248., 100.);
+    let mut tabs = Tabs::default();
+    tabs.min_width = 38.;
+    for id in 0..11 {
+        tabs.add(id, "面板", false);
+    }
+    let left = [16., 15.];
+    let right = [250., 15.];
+    assert_eq!(tabs.visible_range(area), 0..5);
+    assert_eq!(tabs.hit(area, right), None);
+    tabs.handle(area, Drag::Press(right));
+    assert!(tabs.dragging());
+    assert_eq!(tabs.handle(area, Drag::Release(left)), None);
+    assert!(!tabs.dragging());
+    for expected in [5, 10] {
+        tabs.handle(area, Drag::Press(right));
+        assert_eq!(
+            tabs.handle(area, Drag::Release(right)),
+            Some(TabAction::Select(expected))
+        );
+        assert_eq!(tabs.hit(area, [42., 20.]), Some(expected));
+        assert_eq!(tabs.active(), Some(&expected));
+    }
+    assert_eq!(tabs.hit(area, [120., 20.]), None);
+    tabs.handle(area, Drag::Press(left));
+    assert_eq!(
+        tabs.handle(area, Drag::Release(left)),
+        Some(TabAction::Select(9))
+    );
+    assert_eq!(tabs.visible_range(area), 5..10);
+    assert_eq!(tabs.visible_range(Rect::new(0., 0., 500., 100.)), 0..11);
+    tabs.select(0);
+    assert_eq!(tabs.visible_range(area), 0..5);
+}
