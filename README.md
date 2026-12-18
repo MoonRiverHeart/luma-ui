@@ -6,7 +6,7 @@
 
 ![Luma UI 浅色预览](docs/preview.png)
 
-[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
+[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
 
 ## Luma Agent
 
@@ -53,7 +53,39 @@ cargo run --locked --features snapshot --example workbench -- --snapshot workben
 
 ### 在视口中预览 RGBA 颜色
 
-下面的示例把颜色画在 16∶9 的视口里。拖动 A 滑块可以看见底下的棋盘格。点选图像后，标记会在窗口缩放时跟随原图位置。留边区域不响应拾取。
+打开[发布页](https://github.com/MoonRiverHeart/luma-ui/releases/latest)，解压桌面包后运行 `rgba`，Windows 下运行 `rgba.exe`。在手机示例首页点 **RGBA**，点 **风景** 返回。也可以从源码运行[桌面入口](demo/rgba/main.rs)和[跨平台界面](demo/rgba/preview.rs)。
+
+~~~sh
+cargo run --locked --release --bin rgba
+# 无窗口时将第一帧保存为 PNG
+cargo run --locked --release --features snapshot --bin rgba -- --snapshot rgba.png
+~~~
+
+![RGBA 示例，左侧是带标记的 16:9 视口，右侧是四个通道、预设和合成结果](docs/rgba.png)
+
+#### 先试三件事
+
+1. **拖动 A 滑块**。拉到最左边只剩棋盘格，拉到最右边只剩纯色。点一枚彩色圆点可更换 RGB，保留当前不透明度。
+2. **在桌面输入 `#FF000080`**。画面变成约 50% 不透明的红色。删掉末尾的 `80`，六位颜色会按完全不透明处理。输入不完整时会出现红色下划线，画面保留最近一次有效颜色。
+3. **在 Fit 下点击图像左边缘附近，再把窗口拉高**。切换成 Fill 后，标记可能随左侧图像一起被裁掉。切回 Fit，标记就会重新出现。点「重置」恢复初始颜色、居中标记和 Fit 模式。
+
+#### 一种颜色为什么能看到两种色块
+
+RGBA 的前三个通道控制红、绿、蓝，最后一个通道 A 表示**不透明度**。默认色按 `#RRGGBBAA` 排列。每两位十六进制对应一个字节，除以 255 得到滑块使用的数值。
+
+| 通道 | R 红 | G 绿 | B 蓝 | A 不透明度 |
+| --- | ---: | ---: | ---: | ---: |
+| `#64BEF5CC` | `64` | `BE` | `F5` | `CC` |
+| 字节值 | 100 | 190 | 245 | 204 |
+| `channels()` 约值 | 0.3922 | 0.7451 | 0.9608 | 0.8 |
+
+`Rgba::parse_hex` 接受六位或八位十六进制，开头的 `#` 可省略。`Rgba::from_packed(0x64BEF5CC)` 可以从整数创建同一颜色。编辑时保留浮点通道，导出时再用 `hex()` 或 `packed()` 量化到字节。需要按色相调色时，可用 `hsva()` 和 `from_hsva()` 互转，色相以度为单位。
+
+棋盘格用两种灰色模拟背景。[`Rgba::over`](src/color_picker.rs) 在每个 sRGB 通道上计算 `round(背景 × (1 − A) + 前景 × A)`。以红色通道为例，白底时是 `255 × 0.2 + 100 × 0.8 = 131`，黑底时是 `100 × 0.8 = 80`。三个通道一起算，分别得到示例中的 **白底 `#83CBF7`** 和 **黑底 `#5098C4`**。两个结果都是不透明的 RGB 色，原始 RGBA 值保持不变。
+
+#### 最小实现
+
+把下面的代码放进已依赖 `luma-ui` 且启用默认桌面功能的项目即可运行。这个版本只保留拾色器、Fit 视口和标记。
 
 ```rust
 use luma_ui::{Window, color_picker::{ColorPicker, Rgba}, viewport::ScaleMode};
@@ -78,13 +110,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-- 把 `ColorPicker` 保存在帧之间，输入未完成时仍能读到上一次有效颜色。切换选中对象时调用 `set_color`。`rgba_picker` 在颜色改变时返回 `true`，占用 162 个逻辑像素的高度。
-- `Rgba::parse_hex` 接受 `#RRGGBB` 和 `#RRGGBBAA`。六位颜色默认完全不透明。`channels()` 返回四个 0 到 1 的浮点数，`hsva()` 的色相以度为单位。直接使用浮点通道可避免往返十六进制格式时的量化。
-- 显示已有位图可用 `ui.image_viewport(area, &pixels, ScaleMode::Fill)`。`Fit` 保留完整画面，`Fill` 等比裁剪，`Stretch` 拉伸填充。自绘时按 `frame.extent` 分配物理像素，按 `frame.uv` 采样源图。UV 从左上角开始，向右、向下递增。
+1. **保存状态**。在 `run` 外创建 `ColorPicker` 和 `mark`，由闭包跨帧持有。每帧重新创建会丢失输入草稿和标记。切换被编辑对象时可调用 `set_color`。
+2. **先调色再绘制**。`ui.rgba_picker` 占用 162 个逻辑像素的高度，颜色有变化时返回 `true`。`tint.color()` 可立即读取新值。`preview` 将颜色合成到棋盘格上，直接使用 `rgb()` 绘制纯色会丢掉 A。
+3. **分配视口**。`ui.available()` 给出剩余矩形。`[16, 9]` 只指定源图宽高比。`frame.area` 是整个容器，`frame.image` 是图像实际显示的部分，二者使用逻辑坐标。`frame.extent` 给出图像占用的物理像素尺寸，可用于分配渲染缓冲。
+4. **记录点击**。在图像内按下并松开后，`view.released` 给出原图上的归一化坐标 `[u, v]`。U 向右增大，V 向下增大。原点在左上角，中心是 `[0.5, 0.5]`。在留边、右边界、下边界或图像外松开不会更新标记。
+5. **重新定位标记**。`frame.project(mark)` 把原图坐标映射回当前窗口，裁剪范围外返回 `None`。短例子在绘制后才收到松开事件，所以更新标记后要调用 `ui.request_redraw()`。完整示例在收到事件后用 `response.view.project` 绘制标记，同一帧即可显示新位置。
+
+#### 三种缩放模式怎样影响拾取
+
+假设把 16∶9 的源图放在从 `(0, 0)` 开始、大小为 320 × 240 的容器中，屏幕缩放为 1 倍。
+
+| 模式 | 屏幕上看到什么 | 可以拾取的原图范围 |
+| --- | --- | --- |
+| `Fit` | 图像为 320 × 180，上下各留 30 像素 | 整张图，留边没有 UV |
+| `Fill` | 保持比例铺满容器，左右各裁掉 12.5% | U 从 0.125 到 0.875，V 覆盖全高 |
+| `Stretch` | 宽高分别拉伸到 320 × 240，方格变成长方形 | 整张图，无留边 |
+
+例如在 Fit 下点击 `(80, 75)`，先扣除顶部的 30 像素，再除以图像尺寸。得到 `U = 80 / 320 = 0.25`、`V = (75 − 30) / 180 = 0.25`。改成 Stretch 后，原图上的同一点会移到屏幕的 `(80, 60)`。保存 UV 就能让标记随图像移动。
+
+自绘时按 `frame.uv` 取源图的可见矩形。完整示例用它裁剪 32 × 18 的棋盘格。若已有位图，调用 `ui.image_viewport(area, &pixels, ScaleMode::Fill)` 即可自动采样。[视口实现](src/viewport.rs) · [坐标映射测试](tests/viewport.rs)
 
 ## Android、iOS 和鸿蒙
 
-移动端示例共用 [Rust 界面](mobile/src/app.rs)。背景铺满屏幕，控件避开刘海和挖孔。竖屏时，风景画布随屏幕增高，设置面板靠近底部。横屏时，两者并排显示。可以切换晨曦、黄昏、月夜，拖动滑块调整光源高度。下图来自 Android 15 模拟器。
+移动端示例共用 [Rust 界面](mobile/src/app.rs)。背景铺满屏幕，控件避开刘海和挖孔。顶部可切换风景和 [RGBA 调色板](docs/rgba-android.png)。竖屏时，风景画布随屏幕增高，设置面板靠近底部。横屏时，两者并排显示。下图来自 Android 15 模拟器。
 
 <img src="docs/android.png" alt="竖屏浅色界面" width="22%"> <img src="docs/android-wide.png" alt="横屏深色界面" width="73%">
 
@@ -222,7 +270,7 @@ cargo run --locked --example activity --features rich-text
 
 ## GitHub Actions 构建与发布
 
-[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。桌面包包含 `gallery` 和 `player`。
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。桌面包包含 `gallery`、`rgba` 和 `player`。
 
 1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
 2. **准备版本**。同步两个 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。

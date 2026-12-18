@@ -3,6 +3,8 @@
 mod app;
 #[path = "../../demo/landscape.rs"]
 mod landscape;
+#[path = "../../demo/rgba/preview.rs"]
+mod preview;
 
 use app::App;
 use luma_ui::{Context, MobileSurface, TouchPhase};

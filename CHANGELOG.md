@@ -1,3 +1,16 @@
+# Luma UI v0.1.4
+
+2026-12-18
+
+### RGBA 颜色预览
+
+- 桌面包内运行 `rgba`，Windows 运行 `rgba.exe`。Android、iOS 和鸿蒙示例从首页顶部点 **RGBA** 进入。
+- 调整四通道，比较颜色在棋盘、白底和黑底上的效果。桌面支持输入 HEX 和通道数值，手机可拖动滑块或选择预设。
+- 在图像上放置标记，切换 Fit、Fill、Stretch 或旋转手机，观察 UV 坐标与可见区域的关系。新增 `Rgba::over` 计算颜色叠加到不透明底色后的 RGB 值。
+- [图文教程和最小示例](https://github.com/MoonRiverHeart/luma-ui/blob/v0.1.4/README.md#在视口中预览-rgba-颜色) 讲解颜色合成、视口布局、拾取和投影。
+
+本版源码还包含工作台、树视图、停靠布局、属性检查器、富文本和可选的 Luma Agent。桌面包提供 `rgba`、`gallery` 和 `player`。Android 使用临时测试签名，若签名冲突需先卸载旧示例。iOS 真机 IPA 和 OpenHarmony HAP 需要自行签名。
+
 # Luma UI v0.1.3
 
 2026-12-17

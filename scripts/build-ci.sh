@@ -5,7 +5,7 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 
 case "$1" in
     linux-x86_64|windows-x86_64|macos-arm64)
-        cargo build --locked --release --bins --features player
+        cargo build --locked --release --bins --features player,snapshot
         ;;
     android)
         rustup target add aarch64-linux-android x86_64-linux-android

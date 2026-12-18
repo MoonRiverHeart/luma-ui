@@ -87,6 +87,12 @@ impl Rgba {
         Self::new(r, g, b, a)
     }
 
+    /// Composite over an opaque RGB background, using the same sRGB channel
+    /// interpolation and rounding as the picker preview.
+    pub fn over(self, background: Color) -> Color {
+        mix(background, self.rgb(), self.0[3])
+    }
+
     /// Show the actual transparency over a checkerboard, including alpha zero.
     pub fn preview(self, p: &mut impl ControlPainter, rect: Rect) {
         if self.0[3] == 1. {
@@ -104,7 +110,7 @@ impl Rgba {
                     (w + 1.).min(rect.right() - left),
                     (h + 1.).min(rect.bottom() - top),
                 );
-                p.rounded(cell, 0., mix(checker(x, y), self.rgb(), self.0[3]));
+                p.rounded(cell, 0., self.over(checker(x, y)));
             }
         }
     }
@@ -324,6 +330,15 @@ fn mark_invalid(ui: &mut Ui<'_>, r: Rect) {
 mod tests {
     use super::*;
     use crate::{Context, Event, Key, Pixmap};
+
+    #[test]
+    fn preview_over_white_and_black_uses_normalized_alpha() {
+        let blue = Rgba::from_packed(0x64bef5cc);
+        assert_eq!(blue.over(0xffffff), 0x83cbf7);
+        assert_eq!(blue.over(0), 0x5098c4);
+        assert_eq!(Rgba::from_packed(0x11223300).over(0x445566), 0x445566);
+        assert_eq!(Rgba::from_packed(0x112233ff).over(0x445566), 0x112233);
+    }
 
     #[test]
     fn hex_hsv_and_alpha_round_trip() {

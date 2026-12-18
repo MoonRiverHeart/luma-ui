@@ -40,6 +40,7 @@ out = Path("target/artifacts")
 out.mkdir(parents=True, exist_ok=True)
 name = f"luma-ui-{version}"
 desktops = ["linux-x86_64", "windows-x86_64", "macos-arm64"]
+programs = ["gallery", "player", "rgba"]
 abis = ["arm64-v8a", "x86_64"]
 
 
@@ -83,7 +84,7 @@ def assemble():
                 with tempfile.TemporaryDirectory() as tmp:
                     archive.extractall(tmp)
                     ext = ".exe" if "windows" in path.name else ""
-                    for binary in ["gallery" + ext, "player" + ext, "credits/SOURCES.md"]:
+                    for binary in [p + ext for p in programs] + ["credits/SOURCES.md"]:
                         check((Path(tmp) / name / binary).is_file(), f"Missing {binary}")
             else:
                 check(any(f.endswith("/OFL.txt") for f in files), f"Missing font license in {path}")
@@ -98,7 +99,8 @@ def assemble():
 if platform in desktops:
     ext = ".exe" if platform.startswith("windows") else ""
     with ZipFile(out / f"{name}-{platform}.zip", "w", ZIP_DEFLATED) as archive:
-        for binary in ["gallery" + ext, "player" + ext]:
+        for program in programs:
+            binary = program + ext
             archive.write(Path("target/release") / binary, f"{name}/{binary}")
         archive.write("docs/desktop.md", f"{name}/README.md")
         archive.write("player/assets/cover-prompt.txt", f"{name}/credits/cover-prompt.txt")

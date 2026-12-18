@@ -1,5 +1,6 @@
 //! Application state and UI, identical on all three hosts.
 use crate::landscape::{Landscape, Scene};
+use crate::preview::Preview;
 use luma_ui::{Rect, Text, Ui};
 
 pub struct App {
@@ -9,6 +10,8 @@ pub struct App {
     altitude: f32,
     seed: u32,
     layer: Option<Landscape>,
+    rgba: Preview,
+    show_rgba: bool,
 }
 
 impl Default for App {
@@ -20,6 +23,8 @@ impl Default for App {
             altitude: 56.,
             seed: 752,
             layer: None,
+            rgba: Preview::default(),
+            show_rgba: false,
         }
     }
 }
@@ -62,11 +67,26 @@ impl App {
             3.1,
             0xd9d2ff,
         );
-        ui.paint.text(
-            Rect::new(x + 44., top, 115., 34.),
-            "Luma UI",
-            Text::new(21., t.text).bold(),
-        );
+        if width >= 303. {
+            ui.paint.text(
+                Rect::new(x + 44., top, 104., 34.),
+                "Luma UI",
+                Text::new(21., t.text).bold(),
+            );
+        }
+        let page = Rect::new(x + width - 169., top, 66., 34.);
+        if ui.clickable(page, |p, hover, down| {
+            p.rounded(page, 10., if hover { t.border } else { t.soft });
+            p.text(
+                page,
+                if self.show_rgba { "风景" } else { "RGBA" },
+                Text::new(15., if down { t.pressed } else { t.accent })
+                    .bold()
+                    .center(),
+            );
+        }) {
+            self.show_rgba = !self.show_rgba;
+        }
         ui.at(Rect::new(x + width - 91., top + 3., 91., 28.), |ui| {
             ui.switch("深色", &mut self.night);
         });
@@ -74,6 +94,10 @@ impl App {
         let y = top + if b.h < 350. { 42. } else { 54. };
         let bottom = b.bottom().min(ui.bounds().bottom() - 12.);
         let room = bottom - y;
+        if self.show_rgba {
+            self.rgba.show(ui, Rect::new(x, y, width, room));
+            return;
+        }
         let (art, controls) = if wide {
             let w = (width * 0.47).min(385.);
             (
@@ -120,10 +144,11 @@ impl App {
                         Text::new(14., if down { t.pressed } else { t.accent }).right(),
                     )
                 }) {
-                    *self = Self {
-                        night: self.night,
-                        ..Self::default()
-                    };
+                    let initial = Self::default();
+                    self.stars = initial.stars;
+                    self.palette = initial.palette;
+                    self.altitude = initial.altitude;
+                    self.seed = initial.seed;
                 }
                 ui.space(gap);
             }
