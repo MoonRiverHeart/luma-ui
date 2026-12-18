@@ -23,6 +23,7 @@ cargo run --locked --features snapshot --example workbench -- --snapshot workben
 | --- | --- | --- |
 | [tree](src/tree.rs) | `Ui::tree` | 用稳定键管理层级、展开和标记，按可见顺序取范围，布局时仅生成视口内的行 |
 | [dock](src/dock.rs) | `Ui::dock_split`、`Ui::dock_tabs` | 分栏约束、拖拽捕获、重排和跨标签组移动，内容按 ID 由应用持有 |
+| [grid](src/grid.rs) | `Grid::visible`、`Grid::hit` | 按视口布局素材格子，滚动后绘制和指针命中共用坐标 |
 | [workspace](src/workspace.rs) | `Fold::apply` | 分开保存展开比例与折叠状态，计算投放目标和浮窗边界 |
 | [inspector](src/inspector.rs) | `Ui::property`、`Ui::inspector` | 字段类型、分量排列、只读状态和数字校验，编辑草稿与已提交值分离 |
 

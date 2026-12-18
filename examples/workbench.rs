@@ -239,15 +239,16 @@ impl Workbench {
             THEME.border,
         );
         title(ui, Rect::new(r.x, library_y + 11., r.w, 28.), "MATERIALS");
-        let unit = r.w / 3.;
-        for (i, (label, _)) in MATERIALS.iter().enumerate() {
-            let cell = Rect::new(
-                r.x + (i % 3) as f32 * unit,
-                library_y + 46. + (i / 3) as f32 * 82.,
-                unit,
-                82.,
-            )
-            .inset(3.);
+        let palette = luma_ui::grid::Grid::new(
+            Rect::new(r.x, library_y + 46., r.w, 164.),
+            MATERIALS.len(),
+            [r.w / 3., 82.],
+            0.,
+            0.,
+        );
+        for i in palette.visible() {
+            let (label, _) = &MATERIALS[i];
+            let cell = palette.cell(i).inset(3.);
             let selected = self.objects[active].material == i;
             if ui.clickable(cell, |p, hover, down| {
                 p.rounded(

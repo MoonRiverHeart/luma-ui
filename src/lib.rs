@@ -6,6 +6,7 @@ pub mod controls;
 #[cfg(feature = "desktop")]
 mod desktop;
 pub mod dock;
+pub mod grid;
 mod input;
 pub mod inspector;
 mod list;
