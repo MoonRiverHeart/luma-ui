@@ -222,7 +222,7 @@ impl Screen {
             .as_ref()
             .map(|s| s.patches.as_slice())
             .unwrap_or_default();
-        let damage = if incremental && !patches.is_empty() && patches.len() <= 64 {
+        let damage = if incremental && !patches.is_empty() {
             present_patches(pixels, &mut frame, patches)
         } else if incremental {
             changed_pixels(pixels, &mut frame)
@@ -282,6 +282,42 @@ impl Screen {
     }
 }
 
+// A high-DPI text edit can invalidate hundreds of small fragments. Bound
+// native damage calls by merging within a coarse grid, preserving distant
+// clean regions instead of scanning the entire framebuffer.
+fn coalesce(
+    patches: &[crate::paint::Patch],
+    width: usize,
+    height: usize,
+) -> Vec<crate::paint::Patch> {
+    use crate::paint::Patch;
+    const COLS: usize = 8;
+    let (w, h) = (width.div_ceil(COLS), height.div_ceil(COLS));
+    let mut bins = [(usize::MAX, usize::MAX, 0, 0); COLS * COLS];
+    for p in patches {
+        let right = p.x + p.w;
+        let bottom = p.y + p.h;
+        for row in p.y / h..bottom.div_ceil(h) {
+            for col in p.x / w..right.div_ceil(w) {
+                let b = &mut bins[row * COLS + col];
+                b.0 = b.0.min(p.x.max(col * w));
+                b.1 = b.1.min(p.y.max(row * h));
+                b.2 = b.2.max(right.min((col + 1) * w));
+                b.3 = b.3.max(bottom.min((row + 1) * h));
+            }
+        }
+    }
+    bins.into_iter()
+        .filter(|b| b.0 < b.2)
+        .map(|(x, y, r, b)| Patch {
+            x,
+            y,
+            w: r - x,
+            h: b - y,
+        })
+        .collect()
+}
+
 // The renderer already knows which pixels changed. When the native buffer
 // has age one, convert and submit those regions without scanning other pixels.
 fn present_patches(
@@ -290,6 +326,13 @@ fn present_patches(
     patches: &[crate::paint::Patch],
 ) -> Vec<softbuffer::Rect> {
     let stride = pixels.width() as usize;
+    let merged;
+    let patches = if patches.len() > 64 {
+        merged = coalesce(patches, stride, pixels.height() as usize);
+        merged.as_slice()
+    } else {
+        patches
+    };
     let src = pixels.data().as_chunks::<4>().0;
     patches
         .iter()
@@ -598,6 +641,44 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scattered_damage_stays_bounded_and_matches_full_conversion() {
+        use crate::paint::Patch;
+        let (w, h) = (349usize, 199usize);
+        let mut image = Pixmap::new(w as u32, h as u32).unwrap();
+        let mut areas = Vec::new();
+        for i in 0..137 {
+            let x = i * 89 % w;
+            let y = i * 47 % h;
+            areas.push(Patch {
+                x,
+                y,
+                w: 13.min(w - x),
+                h: 4.min(h - y),
+            });
+        }
+        areas.push(Patch {
+            x: w - 1,
+            y: 0,
+            w: 1,
+            h,
+        });
+        for a in &areas {
+            for y in a.y..a.y + a.h {
+                image.data_mut()[4 * (y * w + a.x)..4 * (y * w + a.x + a.w)].fill(255);
+            }
+        }
+        let mut actual = vec![0; w * h];
+        let mut expected = actual.clone();
+        let damaged = present_patches(&image, &mut actual, &areas);
+        present_pixels(&image, &mut expected, w, false);
+        assert_eq!(expected, actual);
+        assert!(damaged.len() <= 64);
+        for r in damaged {
+            assert!(r.x + r.width.get() <= w as u32 && r.y + r.height.get() <= h as u32);
+        }
+    }
 
     #[test]
     fn damage_covers_only_changed_bands_and_includes_partial_edges() {
