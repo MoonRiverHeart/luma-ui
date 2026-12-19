@@ -151,7 +151,7 @@ impl EmptySelection {
             return;
         }
         let (x, y) = (self.icon.cx(), self.icon.cy());
-        p.rounded(
+        p.control(
             self.icon,
             14.,
             crate::mix(theme.surface, theme.accent, 0.12),

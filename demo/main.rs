@@ -60,7 +60,7 @@ impl Gallery {
         let p = &mut ui.paint;
         p.rounded(Rect::new(0., 0., w, 75.), 0., t.border);
         p.rounded(Rect::new(0., 0., w, 74.), 0., t.surface);
-        p.rounded(Rect::new(x, 19., 36., 36.), 11., t.accent);
+        p.control(Rect::new(x, 19., 36., 36.), 11., t.accent);
         p.line(
             &[(x + 8., 41.), (x + 16., 29.), (x + 25., 43.)],
             3.4,
@@ -69,12 +69,12 @@ impl Gallery {
         p.line(
             &[(x + 16., 43.), (x + 23., 33.), (x + 28., 41.)],
             3.4,
-            0xd8d3ff,
+            luma_ui::mix(t.accent, 0xffffff, 0.72),
         );
         p.text(
             Rect::new(x + 48., 17., 108., 40.),
             "Luma UI",
-            Text::new(23., t.text).bold(),
+            p.style().heading(23., t.text),
         );
         p.rounded(Rect::new(x + 158., 25., 1., 24.), 0., t.border);
         p.text(
@@ -87,6 +87,7 @@ impl Gallery {
         p.circle(mx + 3.7, 33.6, 8.4, t.surface);
         p.line(&[(mx + 3., 30.), (mx + 3., 34.)], 1.4, t.muted);
         p.line(&[(mx + 1., 32.), (mx + 5., 32.)], 1.4, t.muted);
+        ui.style_button(Rect::new(mx - 122., 20., 92., 34.));
         ui.at(Rect::new(w - x - 118., 23., 118., 28.), |ui| {
             ui.switch("深色模式", &mut self.dark);
         });
@@ -108,7 +109,7 @@ impl Gallery {
         ui.paint.text(
             Rect::new(x + 22., header.y, 150., header.h),
             "组件面板",
-            Text::new(19., t.text).bold(),
+            ui.style().heading(19., t.text),
         );
         let reset = Rect::new(area.right() - 64., header.y, 64., 28.);
         if ui.clickable(reset, |p, hover, _| {
@@ -195,7 +196,7 @@ impl Gallery {
         p.text(
             Rect::new(x + 32., header.y, 150., header.h),
             "画布预览",
-            Text::new(19., t.text).bold(),
+            p.style().heading(19., t.text),
         );
         let badge = Rect::new(area.right() - 84., y - 13., 84., 26.);
         let (bg, fg) = if self.dark {
@@ -217,6 +218,7 @@ impl Gallery {
             seed: self.seed,
             stars: self.stars,
             palette: self.palette,
+            paper: p.style() != luma_ui::Style::CLASSIC,
             size: [
                 (art.w * s).round().max(1.) as u32,
                 (art.h * s).round().max(1.) as u32,
@@ -249,7 +251,7 @@ impl Gallery {
                 26.,
                 26.,
             );
-            p.rounded(r, 7., c);
+            p.control(r, 7., c);
         }
     }
 }
@@ -279,6 +281,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     Window::new("Luma UI", SIZE)
+        .with_style_switch()
         .min_size([780, 600])
         .run(|ui| gallery.show(ui))
 }

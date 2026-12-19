@@ -55,6 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     Window::new("Luma Agent", SIZE)
+        .with_style_switch()
         .min_size(MIN)
         .run(move |ui| app.show(ui))
 }

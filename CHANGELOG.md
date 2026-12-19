@@ -1,3 +1,16 @@
+# Luma UI v0.2.0
+
+2026-12-19
+
+### 纸墨风格与运行时切换
+
+- 全部示例默认使用 Paper，带来暖白底色、陶土橙操作按钮、胶囊输入框和圆形控件。桌面优先使用系统衬线标题，移动端继续使用内嵌字体。
+- 桌面按 **F6** 切换 Paper / Classic。组件预览和手机风景首页也可点击顶部的风格名称。深浅色和风格分开控制。
+- 新增按视图管理的 `Style`，允许用自定义配色、圆角和标题字体创建更多风格。[接口与示例](https://github.com/MoonRiverHeart/luma-ui/blob/v0.2.0/README.md#切换风格)
+- 桌面压缩包包含七个程序。解压后运行 `gallery`、`rgba`、`player`、`agent-harness`、`activity`、`counter` 或 `workbench`。Windows 文件带 .exe。
+
+Android APK 使用临时测试签名。iOS 真机 IPA、OpenHarmony HAP 未签名。华为手机请打开鸿蒙工程包，在 DevEco Studio 配置签名。[移动端说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.2.0/mobile/README.md)
+
 # Luma UI v0.1.6
 
 2026-12-19

@@ -172,6 +172,14 @@ impl Channel {
         let n = (width / 4.).ceil().clamp(1., 64.) as usize;
         let step = width / n as f32;
         let mut sample = color;
+        // End caps extend beyond the gradient, within the thumb's travel margin.
+        if p.style().control_radius.is_some() {
+            let cap = radius.min(5.);
+            for end in [0., 1.] {
+                sample.set(self, end);
+                p.circle(left + width * end, rect.cy(), cap, sample.over(t.soft));
+            }
+        }
         for x in 0..n {
             let v = (x as f32 + 0.5) / n as f32;
             sample.set(self, v);
@@ -201,7 +209,7 @@ impl Channel {
             radius,
             if active { t.accent } else { t.border },
         );
-        p.circle(cx, rect.cy(), radius * 0.82, 0xffffff);
+        p.circle(cx, rect.cy(), radius * 0.82, t.surface);
         p.circle(cx, rect.cy(), radius * 0.56, color.rgb());
     }
 }

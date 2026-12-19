@@ -22,6 +22,14 @@ impl MobileSurface {
         }
     }
 
+    pub fn style(&self) -> crate::Style {
+        self.context.style()
+    }
+    pub fn set_style(&mut self, style: crate::Style) {
+        self.context.set_style(style);
+        self.wake = Some(Duration::ZERO);
+    }
+
     /// Distances from the view edges to unobstructed content, in physical pixels.
     /// The background and touch coordinates always use the entire view.
     pub fn set_safe_insets(&mut self, left: u32, top: u32, right: u32, bottom: u32) {

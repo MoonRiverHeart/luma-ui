@@ -356,9 +356,9 @@ impl<K> TreeRow<K> {
             } else {
                 0.10
             };
-            p.rounded(r, 5., mix(t.surface, t.accent, amount));
+            p.control(r, 5., mix(t.surface, t.accent, amount));
         }
-        if self.selected {
+        if self.selected && p.style().control_radius.is_none() {
             let h = (r.h - 6.).max(0.);
             p.rounded(
                 Rect::new(r.x, r.cy() - h / 2., r.w.min(3.), h),
@@ -399,7 +399,7 @@ impl<K> TreeRow<K> {
         let width = badge_width + 14.;
         let badge = if badge_width > 0. && label.w >= width + 90. && r.h >= 18. {
             let b = Rect::new(r.right() - width - 10., r.cy() - 9., width, 18.);
-            p.rounded(b, 6., if self.selected { t.surface } else { t.soft });
+            p.control(b, 6., if self.selected { t.surface } else { t.soft });
             label.w = b.x - label.x - 6.;
             Some(b)
         } else {

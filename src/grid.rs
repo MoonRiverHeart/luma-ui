@@ -109,11 +109,16 @@ impl Grid {
         } else {
             theme.surface
         };
-        painter.rounded(cell, 6., edge);
-        painter.rounded(cell.inset(1.), 5., face);
+        let radius = painter.style().panel_radius.map_or(6., |r| r.min(14.));
+        painter.rounded(cell, radius, edge);
+        painter.rounded(cell.inset(1.), radius - 1., face);
         let caption = 22_f32.min(cell.h * 0.4);
         let image = Rect::new(cell.x, cell.y, cell.w, cell.h - caption).inset(2.);
-        painter.rounded(image, 4., mix(theme.background, theme.border, 0.24));
+        painter.rounded(
+            image,
+            radius - 2.,
+            mix(theme.background, theme.border, 0.24),
+        );
         Tile {
             image: image.inset(1.),
             label: Rect::new(

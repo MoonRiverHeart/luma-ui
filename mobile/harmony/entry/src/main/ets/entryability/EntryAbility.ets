@@ -6,7 +6,7 @@ export default class EntryAbility extends UIAbility {
     const main = stage.getMainWindowSync();
     // Start the UI immediately. Some window modes reject individual bar options.
     stage.loadContent('pages/Index').then(() => {
-      main.setWindowBackgroundColor('#F5F6FA');
+      main.setWindowBackgroundColor('#FAF9F5');
     }).catch(() => console.warn('Unable to configure the Luma window'));
     main.setWindowLayoutFullScreen(true).catch(() => console.warn('Edge-to-edge unavailable'));
     main.setWindowSystemBarEnable(['status']).catch(() => console.warn('System bars unchanged'));

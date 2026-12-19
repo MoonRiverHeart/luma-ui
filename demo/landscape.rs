@@ -8,6 +8,7 @@ use tiny_skia::{
 #[derive(Clone, Copy, PartialEq)]
 pub struct Scene {
     pub palette: usize,
+    pub paper: bool,
     pub stars: bool,
     pub seed: u32,
     pub size: [u32; 2],
@@ -136,6 +137,27 @@ impl Landscape {
 }
 
 impl Scene {
+    fn colors(self) -> [u32; 10] {
+        const PAPER: [[u32; 10]; 3] = [
+            [
+                0x90b6ac, 0xdce6ce, 0xffdeb5, 0xfff7d4, 0xabae9c, 0x80a298, 0x66897d, 0x486960,
+                0x294939, 0x17322c,
+            ],
+            [
+                0xad6864, 0xe0a582, 0xffdab0, 0xfff3d1, 0xd49576, 0xb77761, 0x925849, 0x774b43,
+                0x533e40, 0x38262c,
+            ],
+            [
+                0x171e35, 0x435678, 0x98a4bb, 0xfff6de, 0x6b7691, 0x505d7c, 0x404e6c, 0x313f5d,
+                0x192438, 0x101a29,
+            ],
+        ];
+        if self.paper {
+            PAPER[self.palette]
+        } else {
+            COLORS[self.palette]
+        }
+    }
     /// Re-rasterize only after resize settles or the illustration itself changes.
     pub fn draw(
         &self,
@@ -159,7 +181,7 @@ impl Scene {
     }
 
     pub fn swatches(&self) -> [u32; 6] {
-        let c = COLORS[self.palette];
+        let c = self.colors();
         [c[9], c[7], c[1], c[4], c[2], c[3]]
     }
 
@@ -168,7 +190,7 @@ impl Scene {
         let (w, h) = (width as f32, height as f32);
         let mut pic = Pixmap::new(width, height).unwrap();
         let mut rng = Random(self.seed);
-        let c = COLORS[self.palette];
+        let c = self.colors();
         let water = h * 0.652;
         let full = Rect::new(0., 0., w, h).rounded_path(0.).unwrap();
         fill(

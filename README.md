@@ -8,6 +8,8 @@
 
 [查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
 
+**按 F6 切换 Paper / Classic** · [风格接口与自定义示例](#切换风格) · [下载最新版](https://github.com/MoonRiverHeart/luma-ui/releases/latest)
+
 ## Luma Agent
 
 ![Luma Agent 任务模式](docs/agent-harness.png)
@@ -75,7 +77,7 @@ cargo run --locked --release --features screen-picker --bin rgba -- --snapshot r
 | Linux Wayland | 点击「屏幕取色」，通过[系统截图门户](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Screenshot.html)选择并授权画面。在返回的静态画面上按住拖动、松开确认。Esc 可退出。需要桌面提供截图门户。 |
 | Android、iOS、鸿蒙 | 先给目标应用截图。在 Luma 首页点「RGBA」→「图片取色」，选择截图或照片。按住图片拖动，松开确认，点「取消」退出。[手机示例截图](docs/eyedropper-android.png) |
 
-放大镜显示指针附近的 **13 × 13 个像素**，黑白框标出中心像素。下方的 `#AC6EACFF` 与 `RGBA 172 110 172 255` 表示同一个颜色。桌面像素已合成，A 固定为 255，无法从中反推出源图层的不透明度。导入图片时可读取解码后的 Alpha。超大图片在手机上可能会缩小后再采样。
+放大镜显示指针附近的 **13 × 13 个像素**，黑白框标出中心像素。下方的 `#B77761FF` 与 `RGBA 183 119 97 255` 表示同一个颜色。桌面像素已合成，A 固定为 255，无法从中反推出源图层的不透明度。导入图片时可读取解码后的 Alpha。超大图片在手机上可能会缩小后再采样。
 
 应用只在用户启动取色时读取屏幕或选择的图片，不上传采样内容。Wayland 门户可能按桌面设置在本地保存截图。受系统保护的窗口可能不提供像素。
 
@@ -203,6 +205,51 @@ cargo run --release --example counter
 
 在右侧输入标题、切换配色、拖动滑块，左侧画布会同步更新。「随机风景」更换山形和光源高度，「重置」还原画面并保留深浅色偏好。
 
+## 切换风格
+
+默认使用纸墨（Paper）。胶囊按钮、圆形复选框、色板和分段选择共用轮廓规则。桌面标题优先使用系统衬线字体，缺字时回退。移动示例使用内嵌字体。风格和深浅色可以独立选择。
+
+- **桌面**。在任意示例中按 **F6** 切换 Paper 和 [Classic](docs/classic.png)。也可点击组件预览顶部的风格按钮。
+- **手机**。在风景首页点顶部的 **Paper** 或 **Classic**。风格随视图保留，旋转屏幕或切换 RGBA 页面时继续生效。重新启动应用后恢复 Paper。
+
+### 定义自己的 Style
+
+[Style](src/style.rs) 由浅色和深色两份 `Theme`、控件圆角、面板圆角与标题字体偏好组成。以下例子从 Paper 派生绿色风格。按钮可以在两种风格间来回切换，深色开关保留自己的状态。
+
+```rust
+use luma_ui::{Style, Theme, Window};
+
+const MOSS: Style = Style {
+    light: Theme {
+        accent: 0x206550, hover: 0x195540, pressed: 0x144633,
+        ..Style::PAPER.light
+    },
+    dark: Theme {
+        accent: 0x91d8b6, hover: 0xa1ebca, pressed: 0x79bd9f,
+        ..Style::PAPER.dark
+    },
+    control_radius: Some(12.),
+    ..Style::PAPER
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut dark = false;
+    Window::new("Style", [360, 220]).with_style(MOSS).run(move |ui| {
+        ui.dark_mode(dark);
+        ui.heading("Luma UI");
+        ui.switch("深色模式", &mut dark);
+        if ui.button("切换风格") {
+            ui.set_style(if ui.style() == MOSS { Style::PAPER } else { MOSS });
+        }
+    })
+}
+```
+
+- `Window::with_style`、`Context::with_style` 指定初始风格。每个窗口或视图独立保存。应用可选用 `Window::with_style_switch()` 启用 F6，默认不占用快捷键。
+- `Ui::set_style` 请求下一帧统一切换，避免半帧混色。外部宿主可在绘制前调用 `Context::set_style` 或 `MobileSurface::set_style` 并安排重绘。
+- `control_radius` 为 `None` 时使用各控件原本的半径。指定半径时限制在控件短边的一半。自绘按钮用 `Painter::control` 继承当前风格。普通 `rounded` 保留显式半径，图片、图表、取色网格和像素坐标不受影响。
+- 自绘后端通过 `ControlPainter::style` 指定形状，并将同一风格的 `style.theme(dark)` 传给绘制函数。`Theme::LIGHT` 和 `Theme::DARK` 保留经典配色。新增框架内置风格可在 `Style::PRESETS` 登记名称和顺序，按钮和 F6 共用该列表。
+
 ## 在已有引擎中复用控件
 
 已有窗口、事件循环和渲染器的应用可以用 `default-features = false` 依赖
@@ -258,6 +305,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 控件动效与窗口边框 | `control_motion`、`set_control_animations`、`window_frame` |
 | 布局 | `row`、`panel`、`at`、`take`、`space`、`separator` |
 | 自定义控件 | 用 `ui.take(高度)` 预留位置，用 `ui.clickable` 处理点击，用 `ui.paint` 绘制 |
+| 风格 | `ui.style()`、`ui.set_style(style)`、`ui.dark_mode(dark)` |
 | 主题 | 替换 `ui.theme`，用 `ui.clear(ui.theme.background)` 更新背景 |
 | 窗口交互 | `ui.shortcut`、`ui.dropped_files`、`ui.scroll_delta`、`ui.request_redraw_after` |
 
@@ -268,6 +316,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 在自绘文字区域调用 `ui.text_drag(rect)` 获取按下、拖动和释放位置，覆盖在上面的按钮应在其后注册。启用 `rich-text` 后，用 `rich::Selection::hit` 将横坐标转换为字素边界，用原文的字节偏移保存选区。通过 `highlight` 将其投影到换行后的各行，收到 `ui.shortcut(Key::Copy)` 时再提取原文。[对话选区示例](harness/view/transcript.rs)
 
 ## 分组列表和富文本
+
+![纸墨风格的任务时间线和色板](docs/activity.png)
 
 [任务记录示例](examples/activity.rs)把时间线、可拖动滚动条、吸顶分组、关键词高亮和配色盘组合在同一个窗口里。
 
@@ -298,7 +348,7 @@ cargo run --locked --example activity --features rich-text
 
 ## GitHub Actions 构建与发布
 
-[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。桌面包包含 `gallery`、`rgba` 和 `player`。
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。桌面包包含 `gallery`、`rgba`、`player`、`agent-harness`、`workbench`、`activity` 和 `counter`。
 
 1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
 2. **准备版本**。同步两个 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。

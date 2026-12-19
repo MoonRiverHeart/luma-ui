@@ -54,7 +54,8 @@ impl App {
                 } else {
                     t.border
                 };
-                p.rounded(r, 16., edge);
+                let radius = p.style().panel_radius.unwrap_or(16.);
+                p.rounded(r, radius, edge);
                 let bg = if captain {
                     mix(t.surface, t.accent, 0.055)
                 } else if h {
@@ -62,7 +63,7 @@ impl App {
                 } else {
                     t.surface
                 };
-                p.rounded(r.inset(1.2), 15., if d { t.soft } else { bg });
+                p.rounded(r.inset(1.2), radius - 1., if d { t.soft } else { bg });
                 let center = r.y + 36.;
                 p.circle(
                     r.cx(),
@@ -85,8 +86,8 @@ impl App {
                 );
                 if captain {
                     let tag = R::new(r.cx() - 24., r.y - 11., 48., 21.);
-                    p.rounded(tag, 10., PURPLE);
-                    p.text(tag, "组长", Text::new(12., 0xffffff).bold().center());
+                    p.control(tag, 10., t.accent);
+                    p.text(tag, "组长", Text::new(12., t.on_accent()).bold().center());
                 }
             }) {
                 *action = Action::Lead(i);
@@ -157,14 +158,14 @@ impl App {
         progress(ui, R::new(x, 113., w, 48.), turn);
         let tabs = R::new(x, 178., w, 36.);
         ui.paint
-            .rounded(tabs, 10., mix(t.border, t.background, 0.4));
+            .control(tabs, 10., mix(t.border, t.background, 0.4));
         for (i, name) in ["分工", "审查", "成果"].iter().enumerate() {
             let tw = (tabs.w - 6.) / 3.;
             let r = R::new(x + 3. + i as f32 * tw, tabs.y + 3., tw, tabs.h - 6.);
             let active = i == self.view.board_tab;
             if ui.clickable(r, |p, h, _| {
                 if active {
-                    p.rounded(r, 8., t.surface);
+                    p.control(r, 8., t.surface);
                 }
                 p.text(
                     r,

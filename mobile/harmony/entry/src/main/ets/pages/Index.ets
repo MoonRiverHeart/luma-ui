@@ -76,7 +76,7 @@ struct Index {
     this.dark = dark;
     host.setWindowSystemBarProperties({
       statusBarColor: '#00000000',
-      statusBarContentColor: dark ? '#FFFFFF' : '#202339'
+      statusBarContentColor: dark ? '#FFFFFF' : '#292823'
     }).catch(() => {
       this.styled = false;
       console.warn('Status bar style unchanged');
@@ -288,7 +288,7 @@ struct Index {
         Image($r('app.media.app_icon')).syncLoad(true).width(80).height(80)
       }
     }
-    .backgroundColor(this.dark ? '#141520' : $r('app.color.launch'))
+    .backgroundColor(this.dark ? '#262624' : $r('app.color.launch'))
     .width('100%').height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
     .onAreaChange((_previous: Area, current: Area) => {

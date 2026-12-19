@@ -18,30 +18,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut folded = HashSet::new();
     let mut first = 0;
     let mut selected = 0;
-    let mut hex = "#85E7DE".to_string();
-    let mut accent = 0x85e7de;
+    let mut hex = String::new();
+    let mut previous = None;
+    let mut accent = None;
     let mut rows = Vec::new();
 
     Window::new("Luma UI · Activity", [930, 624])
+        .with_style_switch()
         .min_size([810, 600])
         .run(move |ui| {
-            let t = Theme {
-                accent,
-                ..Theme::DARK
+            let base = ui.style().dark;
+            let default_accent = if ui.style() == luma_ui::Style::CLASSIC {
+                0x85e7de
+            } else {
+                base.accent
             };
+            let t = Theme {
+                accent: accent.unwrap_or(default_accent),
+                ..base
+            };
+            if accent.is_none() && previous != Some(default_accent) {
+                hex = format!("#{:06X}", t.accent);
+                previous = Some(default_accent);
+            }
             ui.theme = t;
             ui.clear(t.background);
             let area = ui.content_bounds().inset(24.);
             let side = Rect::new(area.right() - 290., area.y, 290., area.h);
             let list = Rect::new(area.x, area.y + 52., area.w - 322., area.h - 52.);
-            let heading = Text::new(19., t.text).bold();
+            let heading = ui.style().heading(19., t.text);
             ui.paint
                 .text(Rect::new(area.x, area.y, 180., 34.), "任务记录", heading);
             let button = Rect::new(list.right() - 98., area.y, 98., 34.);
             let mut state = (false, false);
             let toggle = ui.clickable(button, |_, hover, down| state = (hover, down));
             let (hover, press) = ui.control_motion(button, state);
-            ui.paint.rounded(
+            ui.paint.control(
                 button,
                 8.,
                 mix(t.soft, t.accent, 0.14 * hover + 0.18 * press),
@@ -91,7 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 heading,
             );
             if let Some(rgb) = ui.color_picker(picker, &mut hex) {
-                accent = readable(rgb, t.background, false);
+                accent = Some(readable(rgb, t.background, false));
             }
 
             let layout = StickyList::new(&rows, (list.h / 30.) as usize, |&(_, i)| i != 0);

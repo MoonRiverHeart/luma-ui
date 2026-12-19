@@ -20,6 +20,8 @@ mod paint;
 #[cfg(feature = "rich-text")]
 pub mod rich;
 mod scrollbar;
+mod style;
+pub use style::Style;
 mod text;
 mod text_cache;
 pub use text_cache::TextCache;
@@ -47,7 +49,7 @@ use motion::Motion;
 use std::{path::PathBuf, time::Duration};
 use text::Fonts;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub background: Color,
     pub surface: Color,
@@ -133,15 +135,28 @@ fn resize_buffer(buffer: &mut Option<Pixmap>, w: u32, h: u32) -> Option<&mut Pix
 /// for tests, snapshots or an alternative window backend.
 #[derive(Default)]
 pub struct Context {
+    style: Style,
     fonts: Fonts,
     input: Input,
     motion: Motion,
 }
 
 impl Context {
+    pub fn style(&self) -> Style {
+        self.style
+    }
+    pub fn set_style(&mut self, style: Style) {
+        self.style = style;
+    }
+    pub fn with_style(mut self, style: Style) -> Self {
+        self.set_style(style);
+        self
+    }
+
     /// Use an application-provided font instead of scanning the system.
     pub fn with_font(data: Vec<u8>) -> Option<Self> {
         Some(Self {
+            style: Style::default(),
             fonts: Fonts::from_bytes(data)?,
             input: Input::default(),
             motion: Motion::default(),
@@ -179,17 +194,19 @@ impl Context {
         (content, wake): (Rect, Option<Duration>),
         view: impl FnOnce(&mut Ui),
     ) -> bool {
-        let theme = Theme::LIGHT;
+        let theme = self.style.light;
         self.input.begin();
         self.input.delay = wake;
         let mut ui = Ui {
             paint: Painter {
+                style: self.style,
                 target,
                 scale,
                 fonts: &mut self.fonts,
                 resizing: wake.is_some(),
                 bounds: self.motion.bounds,
             },
+            next_style: &mut self.style,
             input: &mut self.input,
             theme,
             motion: &mut self.motion,
@@ -213,6 +230,7 @@ impl Context {
 pub struct Ui<'a> {
     pub paint: Painter<'a>,
     pub theme: Theme,
+    next_style: &'a mut Style,
     pub gap: f32,
     input: &'a mut Input,
     motion: &'a mut Motion,
@@ -225,7 +243,8 @@ impl Ui<'_> {
     /// Transition between the built-in palettes and paint the matching background.
     pub fn dark_mode(&mut self, dark: bool) {
         let t = self.animate(u8::from(dark) as f32, Duration::from_millis(180));
-        self.theme = Theme::LIGHT.blend(Theme::DARK, t);
+        let style = self.style();
+        self.theme = style.light.blend(style.dark, t);
         if t > 0. {
             self.clear(self.theme.background);
         }
@@ -307,8 +326,7 @@ impl Ui<'_> {
     }
 
     pub fn panel<R>(&mut self, rect: Rect, contents: impl FnOnce(&mut Self) -> R) -> R {
-        self.paint.rounded(rect, 18., self.theme.border);
-        self.paint.rounded(rect.inset(1.), 17., self.theme.surface);
+        self.paint.panel(rect, self.theme);
         self.at(rect.inset(24.), contents)
     }
 

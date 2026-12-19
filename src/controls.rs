@@ -5,6 +5,13 @@ use crate::{Color, Painter, Rect, Theme, mix};
 
 /// 由软件画布或宿主的命令缓冲区实现，颜色使用 0xRRGGBB。
 pub trait ControlPainter {
+    /// Override for custom hosts using a different preset.
+    fn style(&self) -> crate::Style {
+        crate::Style::default()
+    }
+    fn control(&mut self, rect: Rect, fallback: f32, color: Color) {
+        self.rounded(rect, self.style().radius(rect, fallback), color);
+    }
     fn rounded(&mut self, rect: Rect, radius: f32, color: Color);
     fn line(&mut self, points: &[(f32, f32)], width: f32, color: Color);
     fn circle(&mut self, x: f32, y: f32, radius: f32, color: Color) {
@@ -17,6 +24,9 @@ pub trait ControlPainter {
 }
 
 impl ControlPainter for Painter<'_> {
+    fn style(&self) -> crate::Style {
+        Painter::style(self)
+    }
     fn rounded(&mut self, rect: Rect, radius: f32, color: Color) {
         Painter::rounded(self, rect, radius, color);
     }
@@ -42,8 +52,8 @@ pub fn button_color(t: Theme, hover: bool, down: bool) -> Color {
 /// 输入框的外框和底色。光标、选区和输入法由宿主处理。
 pub fn input_frame(p: &mut impl ControlPainter, r: Rect, t: Theme, hover: bool, focused: bool) {
     let color = if focused || hover { t.accent } else { t.border };
-    p.rounded(r, 9., color);
-    p.rounded(r.inset(if focused { 1.8 } else { 1. }), 8., t.surface);
+    p.control(r, 9., color);
+    p.control(r.inset(if focused { 1.8 } else { 1. }), 8., t.surface);
 }
 
 pub const CHECK_SIZE: f32 = 19.;
@@ -67,7 +77,7 @@ pub fn checkbox(
     let s = (r.h.min(r.w) / CHECK_SIZE).min(1.);
     let size = CHECK_SIZE * s;
     let box_rect = Rect::new(r.x, cy - size * 0.5, size, size);
-    p.rounded(box_rect, 5. * s, color);
+    p.control(box_rect, 5. * s, color);
     if checked {
         p.line(
             &[
@@ -76,10 +86,10 @@ pub fn checkbox(
                 (r.x + 14.5 * s, cy - 3.5 * s),
             ],
             2. * s,
-            0xffffff,
+            t.on_accent(),
         );
     } else {
-        p.rounded(box_rect.inset(1.5 * s), 3.5 * s, t.surface);
+        p.control(box_rect.inset(1.5 * s), 3.5 * s, t.surface);
     }
     Rect::new(r.x + CHECK_LABEL_OFFSET, r.y, r.w - CHECK_LABEL_OFFSET, r.h)
 }
@@ -130,6 +140,6 @@ impl SliderTrack {
             self.radius
         };
         p.circle(x, r.cy(), radius, t.accent);
-        p.circle(x, r.cy(), self.radius * 0.6, 0xffffff);
+        p.circle(x, r.cy(), self.radius * 0.72, t.surface);
     }
 }

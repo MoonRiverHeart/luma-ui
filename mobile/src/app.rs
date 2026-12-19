@@ -74,41 +74,50 @@ impl App {
         if self.show_rgba {
             let pick = Rect::new(x, top, (width - 176.).min(120.), 34.);
             self.request_image |= ui.clickable(pick, |p, hover, _| {
-                p.rounded(pick, 10., if hover { t.hover } else { t.accent });
-                p.text(pick, "图片取色", Text::new(14., 0xffffff).bold().center());
+                p.control(pick, 10., if hover { t.hover } else { t.accent });
+                p.text(
+                    pick,
+                    "图片取色",
+                    Text::new(14., t.on_accent()).bold().center(),
+                );
             });
         } else {
-            let logo = Rect::new(x, top, 34., 34.);
-            ui.paint.rounded(logo, 10., t.accent);
-            ui.paint.line(
-                &[
-                    (x + 7., top + 22.),
-                    (x + 15., top + 10.),
-                    (x + 23., top + 23.),
-                ],
-                3.1,
-                0xffffff,
-            );
-            ui.paint.line(
-                &[
-                    (x + 15., top + 23.),
-                    (x + 22., top + 13.),
-                    (x + 27., top + 21.),
-                ],
-                3.1,
-                0xd9d2ff,
-            );
-            if width >= 303. {
-                ui.paint.text(
-                    Rect::new(x + 44., top, 104., 34.),
-                    "Luma UI",
-                    Text::new(21., t.text).bold(),
+            ui.style_button(Rect::new(x + width - 242., top, 66., 34.));
+            if width >= 284. {
+                let logo = Rect::new(x, top, 34., 34.);
+                ui.paint.control(logo, 10., t.accent);
+                ui.paint.line(
+                    &[
+                        (x + 7., top + 22.),
+                        (x + 15., top + 10.),
+                        (x + 23., top + 23.),
+                    ],
+                    3.1,
+                    0xffffff,
                 );
+                ui.paint.line(
+                    &[
+                        (x + 15., top + 23.),
+                        (x + 22., top + 13.),
+                        (x + 27., top + 21.),
+                    ],
+                    3.1,
+                    luma_ui::mix(t.accent, 0xffffff, 0.72),
+                );
+                let room = width - 242. - 44. - 9.;
+                let text = ui.style().heading(20., t.text);
+                if let Some(label) = ["Luma UI", "Luma"]
+                    .into_iter()
+                    .find(|label| ui.paint.measure(label, text) <= room)
+                {
+                    ui.paint
+                        .text(Rect::new(x + 44., top, room, 34.), label, text);
+                }
             }
         }
         let page = Rect::new(x + width - 169., top, 66., 34.);
         if ui.clickable(page, |p, hover, down| {
-            p.rounded(page, 10., if hover { t.border } else { t.soft });
+            p.control(page, 10., if hover { t.border } else { t.soft });
             p.text(
                 page,
                 if self.show_rgba { "风景" } else { "RGBA" },
@@ -155,8 +164,7 @@ impl App {
 
     fn settings(&mut self, ui: &mut Ui, r: Rect) {
         let t = ui.theme;
-        ui.paint.rounded(r, 18., t.border);
-        ui.paint.rounded(r.inset(1.), 17., t.surface);
+        ui.paint.panel(r, t);
         let inset = if r.h < 250. { 10. } else { 18. };
         let area = r.inset(inset);
         let head = area.h >= 250.;
@@ -167,7 +175,7 @@ impl App {
             if head {
                 let row = ui.take(26.);
                 ui.paint
-                    .text(row, "画面设置", Text::new(18., t.text).bold());
+                    .text(row, "画面设置", ui.style().heading(18., t.text));
                 let reset = Rect::new(row.right() - 50., row.y, 50., row.h);
                 if ui.clickable(reset, |p, _, down| {
                     p.text(
@@ -217,6 +225,7 @@ impl App {
         let s = ui.paint.scale();
         let scene = Scene {
             palette: self.palette,
+            paper: ui.style() != luma_ui::Style::CLASSIC,
             stars: self.stars,
             seed: self.seed,
             radius: 17. * s,

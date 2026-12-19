@@ -100,8 +100,8 @@ impl Ui<'_> {
             } else {
                 t.soft
             };
-            p.rounded(row.inset(1.), 5., background);
-            if style.selected {
+            p.control(row.inset(1.), 5., background);
+            if style.selected && p.style().control_radius.is_none() {
                 p.rounded(Rect::new(row.x, row.y + 1., 3., row.h - 2.), 1., t.accent);
             }
             if let Some(x) = style.toggle_x {

@@ -22,7 +22,7 @@ impl Ui<'_> {
     }
 
     pub fn heading(&mut self, label: &str) {
-        self.text(label, Text::new(21., self.theme.text).bold());
+        self.text(label, self.style().heading(21., self.theme.text));
     }
 
     pub fn text(&mut self, label: &str, style: Text) {
@@ -37,7 +37,10 @@ impl Ui<'_> {
     }
 
     fn ring(&mut self, rect: Rect) {
-        if let Some(path) = rect.inset(-3.).rounded_path(10.) {
+        if let Some(path) = rect
+            .inset(-3.)
+            .rounded_path(self.style().radius(rect.inset(-3.), 10.))
+        {
             self.paint.stroke(&path, 1.5, self.theme.accent);
         }
     }
@@ -68,12 +71,12 @@ impl Ui<'_> {
         icon: Option<fn(&mut Painter, f32, f32, Color)>,
     ) -> bool {
         let t = self.theme;
-        let text = Text::new(15., 0xffffff).bold();
+        let text = Text::new(15., t.on_accent()).bold();
         let gap = if icon.is_some() { 27. } else { 0. };
         let width = self.paint.measure(label, text) + gap;
         let r = self.allocate(width + 40., 44.);
         self.clickable(r, |p, hover, down| {
-            p.rounded(r, 10., controls::button_color(t, hover, down));
+            p.control(r, 10., controls::button_color(t, hover, down));
             if let Some(icon) = icon {
                 icon(p, r.cx() - width / 2. + 9., r.cy(), text.color);
             }
@@ -140,10 +143,10 @@ impl Ui<'_> {
         let old = *selected;
         *selected = old.min(labels.len() - 1);
         let r = self.allocate(92. * labels.len() as f32, 42.);
-        self.paint.rounded(r, 10., t.soft);
+        self.paint.control(r, 10., t.soft);
         let w = (r.w - 6.) / labels.len() as f32;
         let pos = self.animate(*selected as f32, std::time::Duration::from_millis(160));
-        self.paint.rounded(
+        self.paint.control(
             Rect::new(
                 r.x + 3. + w * pos.clamp(0., labels.len() as f32 - 1.),
                 r.y + 3.,

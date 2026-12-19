@@ -11,13 +11,13 @@ pub(crate) struct Glyph {
     pub mask: Vec<u8>,
 }
 
-type Key = (char, u16, bool);
+type Key = (char, u16, usize);
 
 pub(crate) struct Fonts {
     db: Database,
-    faces: [[Option<ID>; 2]; 2],
+    faces: [[Option<ID>; 2]; 4],
     cache: HashMap<Key, Glyph>,
-    lines: [std::cell::OnceCell<(f32, f32)>; 2],
+    lines: [std::cell::OnceCell<(f32, f32)>; 4],
 }
 
 impl Default for Fonts {
@@ -61,6 +61,33 @@ impl Default for Fonts {
             );
             [latin, cjk]
         });
+        let serif = [Weight::NORMAL, Weight::BOLD].map(|weight| {
+            use Family::*;
+            let fallback = faces[usize::from(weight == Weight::BOLD)];
+            [
+                query(
+                    &[
+                        Name("Georgia"),
+                        Name("Liberation Serif"),
+                        Name("Times New Roman"),
+                        Serif,
+                    ],
+                    weight,
+                )
+                .or(fallback[0]),
+                query(
+                    &[
+                        Name("Songti SC"),
+                        Name("Noto Serif CJK SC"),
+                        Name("Source Han Serif SC"),
+                        Name("SimSun"),
+                    ],
+                    weight,
+                )
+                .or(fallback[1]),
+            ]
+        });
+        let faces = [faces[0], faces[1], serif[0], serif[1]];
         Self {
             db,
             faces,
@@ -77,15 +104,16 @@ impl Fonts {
         let id = db.faces().next()?.id;
         Some(Self {
             db,
-            faces: [[Some(id), None]; 2],
+            faces: [[Some(id), None]; 4],
             cache: HashMap::new(),
             lines: Default::default(),
         })
     }
 
-    pub fn line_metrics(&self, px: f32, bold: bool) -> (f32, f32) {
-        let &(ascent, height) = self.lines[bold as usize].get_or_init(|| {
-            self.faces[bold as usize]
+    pub fn line_metrics(&self, px: f32, bold: bool, serif: bool) -> (f32, f32) {
+        let index = usize::from(bold) + 2 * usize::from(serif);
+        let &(ascent, height) = self.lines[index].get_or_init(|| {
+            self.faces[index]
                 .iter()
                 .flatten()
                 .find_map(|&id| {
@@ -100,16 +128,17 @@ impl Fonts {
         (px * ascent, px * height)
     }
 
-    pub fn glyph(&mut self, ch: char, px: f32, bold: bool) -> &Glyph {
+    pub fn glyph(&mut self, ch: char, px: f32, bold: bool, serif: bool) -> &Glyph {
         // Quantize fractional DPI sizes and bound cache growth across resizes.
         let size = (px * 4.).round().clamp(1., 1024.) as u16;
-        let key = (ch, size, bold);
+        let index = usize::from(bold) + 2 * usize::from(serif);
+        let key = (ch, size, index);
         if self.cache.len() >= 2048 {
             self.cache.clear();
         }
         self.cache.entry(key).or_insert_with(|| {
             let px = size as f32 / 4.;
-            let mut faces = self.faces[bold as usize];
+            let mut faces = self.faces[index];
             if ch as u32 >= 0x2e80 {
                 faces.reverse();
             }

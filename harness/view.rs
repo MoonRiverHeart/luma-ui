@@ -15,7 +15,6 @@ use std::time::Duration;
 
 const SIDE: f32 = 230.;
 const RED: Color = 0xd44c59;
-const PURPLE: Color = 0x6958ea;
 
 fn palette(dark: bool) -> Theme {
     if dark {
@@ -47,7 +46,7 @@ fn label(ui: &mut Ui, r: R, s: &str, size: f32, color: Color) {
 
 fn button(ui: &mut Ui, r: R, glyph: Icon, title: &str, primary: bool) -> bool {
     let t = ui.theme;
-    let style = Text::new(14., if primary { 0xffffff } else { t.muted });
+    let style = Text::new(14., if primary { t.on_accent() } else { t.muted });
     let w = if title.is_empty() {
         0.
     } else {
@@ -58,14 +57,14 @@ fn button(ui: &mut Ui, r: R, glyph: Icon, title: &str, primary: bool) -> bool {
             let bg = if matches!(glyph, Icon::Stop) {
                 RED
             } else {
-                PURPLE
+                t.accent
             };
-            p.rounded(
+            p.control(
                 r,
                 10.,
                 mix(
                     bg,
-                    0x170e57,
+                    t.pressed,
                     if h && d {
                         0.25
                     } else if h {
@@ -75,9 +74,9 @@ fn button(ui: &mut Ui, r: R, glyph: Icon, title: &str, primary: bool) -> bool {
                     },
                 ),
             );
-            0xffffff
+            t.on_accent()
         } else if h {
-            p.rounded(r, 8., if d { t.border } else { t.soft });
+            p.control(r, 8., if d { t.border } else { t.soft });
             t.accent
         } else {
             t.muted
@@ -133,9 +132,21 @@ impl App {
                 Err(e) => self.message = e.to_string(),
             }
         }
-        let t = palette(self.dark);
+        let t = if ui.style() == luma_ui::Style::CLASSIC {
+            palette(self.dark)
+        } else {
+            let base = ui.style().theme(self.dark);
+            Theme {
+                background: luma_ui::mix(base.background, base.soft, 0.42),
+                ..base
+            }
+        };
         ui.theme = t;
-        ui.clear(t.surface);
+        ui.clear(if ui.style() == luma_ui::Style::CLASSIC {
+            t.surface
+        } else {
+            ui.style().theme(self.dark).background
+        });
         let bounds = ui.content_bounds();
         let panel = self.view.board && self.has_board();
         let side = if panel && bounds.w < 1080. { 0. } else { SIDE };
@@ -157,7 +168,15 @@ impl App {
                 } else {
                     area.bottom() - 112.
                 };
-                let box_area = R::new(area.x, y, area.w, 112.);
+                // A short local command fits in a single row. Keep engine, permission
+                // and approval details visible for all other modes.
+                let compact = home
+                    && self.engine == Engine::Local
+                    && self.job.is_none()
+                    && ui.style().control_radius.is_some()
+                    && !self.draft.contains('\n')
+                    && ui.paint.measure(&self.draft, Text::new(15., t.text)) < area.w - 255.;
+                let box_area = R::new(area.x, y, area.w, if compact { 72. } else { 112. });
                 self.composer(ui, box_area, &mut action);
                 if home {
                     self.welcome(ui, box_area, &mut action);
@@ -462,11 +481,11 @@ impl App {
             .rounded(R::new(0., 0., SIDE, ui.bounds().h), 0., t.background);
         ui.paint
             .rounded(R::new(SIDE - 1., 0., 1., ui.bounds().h), 0., t.border);
-        icons::bot(&mut ui.paint, 38., 37., PURPLE);
+        icons::bot(&mut ui.paint, 38., 37., t.accent);
         ui.paint.text(
             R::new(65., 14., 150., 44.),
             "Luma Agent",
-            Text::new(20., t.text).bold(),
+            ui.style().heading(20., t.text),
         );
         if button(
             ui,
@@ -483,7 +502,7 @@ impl App {
         let team_button = R::new(SIDE - 93., 266., 74., 28.);
         if ui.clickable(team_button, |p, h, _| {
             if h {
-                p.rounded(team_button, 7., t.soft);
+                p.control(team_button, 7., t.soft);
             }
             p.text(
                 team_button,
@@ -517,7 +536,7 @@ impl App {
             if ui.clickable(r, |p, h, d| {
                 let ink = if on { t.accent } else { t.text };
                 if h || on {
-                    p.rounded(
+                    p.control(
                         r,
                         9.,
                         if on {
@@ -565,19 +584,19 @@ impl App {
                         );
                     }
                     let check = R::new(r.right() - 30., r.cy() - 8., 16., 16.);
-                    p.rounded(
+                    p.control(
                         check,
                         5.,
                         if on {
-                            PURPLE
+                            t.accent
                         } else {
                             mix(t.border, t.muted, 0.24)
                         },
                     );
                     if on {
-                        icon(p, Icon::Check, check.cx(), check.cy(), 0xffffff);
+                        icon(p, Icon::Check, check.cx(), check.cy(), t.on_accent());
                     } else {
-                        p.rounded(check.inset(1.4), 3.6, t.background);
+                        p.control(check.inset(1.4), 3.6, t.background);
                     }
                 } else if on {
                     icon(p, Icon::Check, r.right() - 22., r.cy(), t.accent);
@@ -600,7 +619,7 @@ impl App {
         divider(ui, 21., 444., SIDE - 42.);
         if self.view.searching {
             let area = R::new(19., 453., 156., 33.);
-            ui.paint.rounded(area, 7., t.surface);
+            ui.paint.control(area, 7., t.surface);
             let edit = ui.input_line(area, &mut self.view.search, "搜索会话…");
             if edit.changed {
                 self.view.history_top = 0;
@@ -665,7 +684,7 @@ impl App {
             if ui.clickable(r, |p, h, _| {
                 let color = if i == 0 { t.accent } else { t.muted };
                 if h || i == 0 {
-                    p.rounded(r, 8., if h { t.border } else { t.soft });
+                    p.control(r, 8., if h { t.border } else { t.soft });
                 }
                 icon(
                     p,
@@ -693,13 +712,13 @@ impl App {
         let switch = R::new(13., h - 65., SIDE - 26., 58.);
         if ui.clickable(switch, |p, h, _| {
             if h {
-                p.rounded(switch, 9., t.soft)
+                p.control(switch, 9., t.soft)
             }
         }) {
             *action = Action::Folder;
         }
         let folder = R::new(22., h - 54., 36., 36.);
-        ui.paint.rounded(folder, 10., t.soft);
+        ui.paint.control(folder, 10., t.soft);
         icon(
             &mut ui.paint,
             Icon::Folder,
@@ -738,16 +757,29 @@ impl App {
             (Engine::Codex, _) => "让 Codex 在当前工作区执行只读任务…",
             _ => "描述任务，发送给左侧已选模型…",
         };
+        let compact = r.h < 100.;
+        let radius = if compact {
+            ui.style().radius(r, 18.)
+        } else {
+            ui.style().panel_radius.map_or(18., |r| r + 10.)
+        };
         for i in (1..=7).rev() {
             let a = i as f32;
             let mut layer = r.inset(-a);
             layer.y += 3.;
-            ui.paint
-                .rounded(layer, 18. + a, mix(t.surface, t.accent, 0.008 * (8. - a)));
+            ui.paint.rounded(
+                layer,
+                radius + a,
+                mix(t.surface, t.accent, 0.008 * (8. - a)),
+            );
         }
-        ui.paint.rounded(r, 18., t.surface);
+        ui.paint.rounded(r, radius, t.surface);
         let edit = ui.input_multiline(
-            R::new(r.x + 8., r.y + 6., r.w - 16., 52.),
+            if compact {
+                R::new(r.x + 51., r.y + 16., r.w - 218., 40.)
+            } else {
+                R::new(r.x + 8., r.y + 6., r.w - 16., 52.)
+            },
             &mut self.draft,
             text,
         );
@@ -758,6 +790,7 @@ impl App {
             self.view.selection.clear();
         }
         if edit.changed {
+            ui.request_redraw();
             self.view.selection.clear();
             self.message.clear();
         }
@@ -767,7 +800,30 @@ impl App {
             (mix(t.border, t.accent, 0.19), 1.2)
         };
         ui.paint
-            .stroke(&r.rounded_path(18.).unwrap(), width, stroke);
+            .stroke(&r.rounded_path(radius).unwrap(), width, stroke);
+        if compact {
+            ui.paint.circle(r.x + 35., r.cy(), 20., t.soft);
+            icon(&mut ui.paint, Icon::Local, r.x + 35., r.cy(), t.muted);
+            let badge = R::new(r.right() - 156., r.cy() - 17., 88., 34.);
+            ui.paint.control(badge, 8., t.soft);
+            ui.paint
+                .text(badge, "本地工具", Text::new(14., t.text).center());
+            let submit = R::new(r.right() - 55., r.cy() - 21., 42., 42.);
+            let ready = !self.draft.trim().is_empty();
+            let clicked = ui.clickable(submit, |p, h, d| {
+                let fill = if ready {
+                    luma_ui::controls::button_color(t, h, d)
+                } else {
+                    mix(t.surface, t.accent, 0.63)
+                };
+                p.control(submit, 10., fill);
+                icon(p, Icon::Send, submit.cx(), submit.cy(), t.on_accent());
+            });
+            if ready && (clicked || edit.submitted) {
+                *action = Action::Start;
+            }
+            return;
+        }
         let glyph = match self.engine {
             Engine::Local => Icon::Local,
             Engine::Codex => Icon::Code,
@@ -847,7 +903,7 @@ impl App {
         let cx = r.cx();
         if self.engine.is_team() {
             self.roster(ui, r, action);
-        } else {
+        } else if ui.style() == luma_ui::Style::CLASSIC {
             scene::draw(&mut ui.paint, cx, r.y - 191., self.dark);
         }
         let title = if self.engine.is_team() {
@@ -861,10 +917,27 @@ impl App {
         } else {
             "今天想做点什么？"
         };
+        let paper = ui.style() != luma_ui::Style::CLASSIC;
+        let heading = ui
+            .style()
+            .heading(if paper { 32. } else { 28. }, t.text)
+            .center();
+        if paper {
+            let x = cx - ui.paint.measure(title, heading) / 2. - 11.;
+            for i in 0..12 {
+                let a = i as f32 * std::f32::consts::PI / 6.;
+                let (dy, dx) = a.sin_cos();
+                ui.paint.line(
+                    &[(x, r.y - 76.), (x + 14. * dx, r.y - 76. + 14. * dy)],
+                    3.,
+                    t.accent,
+                );
+            }
+        }
         ui.paint.text(
-            R::new(r.x, r.y - 99., r.w, 46.),
+            R::new(r.x + if paper { 20. } else { 0. }, r.y - 99., r.w, 46.),
             title,
-            Text::new(28., t.text).bold().center(),
+            heading,
         );
         let subtitle = match (self.engine, chat) {
             (e, _) if e.is_team() && self.view.confirm => {
@@ -946,11 +1019,19 @@ impl App {
                 37.,
             );
             if ui.clickable(chip, |p, h, d| {
-                p.rounded(chip, 11., if h { t.soft } else { t.background });
+                p.control(chip, 11., if h { t.soft } else { t.background });
                 if d {
-                    p.stroke(&chip.rounded_path(11.).unwrap(), 1., t.accent);
+                    p.stroke(
+                        &chip.rounded_path(p.style().radius(chip, 11.)).unwrap(),
+                        1.,
+                        t.accent,
+                    );
                 }
-                let color = [0xe79a32, 0x368cdf, 0x9663db, 0x20a681][i];
+                let color = if paper {
+                    t.muted
+                } else {
+                    [0xe79a32, 0x368cdf, 0x9663db, 0x20a681][i]
+                };
                 icon(p, glyph, chip.x + 22., chip.cy(), color);
                 p.text(
                     R::new(chip.x + 40., chip.y, 70., chip.h),
@@ -968,7 +1049,7 @@ impl App {
         ui.paint.text(
             R::new(r.x, r.y + 9., r.w - 130., 38.),
             "模型配置",
-            Text::new(23., t.text).bold(),
+            ui.style().heading(23., t.text),
         );
         if button(
             ui,
@@ -991,7 +1072,8 @@ impl App {
         for (i, provider) in cloud::providers().into_iter().enumerate() {
             let card = R::new(r.x, r.y + 84. + (h + 14.) * i as f32, r.w, h);
             let cy = card.y + if h < 130. { 22. } else { 29. };
-            ui.paint.rounded(card, 13., t.background);
+            ui.paint
+                .rounded(card, ui.style().panel_radius.unwrap_or(13.), t.background);
             icons::model(&mut ui.paint, i, card.x + 28., cy, t.text);
             ui.paint.text(
                 R::new(card.x + 48., cy - 12., 86., 24.),
@@ -1021,7 +1103,7 @@ impl App {
             );
             let leader = R::new(card.right() - 107., cy - 16., 95., 32.);
             if self.lead == i {
-                ui.paint.rounded(leader, 8., t.soft);
+                ui.paint.control(leader, 8., t.soft);
                 ui.paint
                     .text(leader, "首选组长", Text::new(13., t.accent).bold().center());
             } else if button(ui, leader, Icon::Plus, "设为组长", false) {
@@ -1052,10 +1134,10 @@ impl App {
                     12.5,
                     t.muted,
                 );
-                ui.paint.rounded(field, 8., t.surface);
+                ui.paint.control(field, 8., t.surface);
                 let edit = ui.input_line(field, value, hint);
                 ui.paint.stroke(
-                    &field.rounded_path(8.).unwrap(),
+                    &field.rounded_path(ui.style().radius(field, 8.)).unwrap(),
                     1.,
                     if edit.focused { t.accent } else { t.border },
                 );
@@ -1140,7 +1222,7 @@ impl App {
             t.muted,
         );
         let add = R::new(r.x, y + 117., r.w - if editing { 200. } else { 114. }, 42.);
-        ui.paint.rounded(add, 10., t.background);
+        ui.paint.control(add, 10., t.background);
         let edit = ui.input_line(
             add,
             &mut self.view.note,
@@ -1154,7 +1236,7 @@ impl App {
             *action = Action::Copy(self.view.note.clone());
         }
         ui.paint.stroke(
-            &add.rounded_path(10.).unwrap(),
+            &add.rounded_path(ui.style().radius(add, 10.)).unwrap(),
             1.,
             if edit.focused { t.accent } else { t.border },
         );
@@ -1214,7 +1296,7 @@ impl App {
                     && !self.document[start..end].starts_with('#')
                     && ui.clickable(at, |p, h, _| {
                         if h || selected {
-                            p.rounded(at, 5., t.soft);
+                            p.control(at, 5., t.soft);
                         }
                     })
                 {

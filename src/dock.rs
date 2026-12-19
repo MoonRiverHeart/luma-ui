@@ -495,8 +495,8 @@ impl<Id> Tabs<Id> {
             } else {
                 t.surface
             };
-            p.rounded(cell.inset(1.), 4., face);
-            if active && cell.h >= 2. {
+            p.control(cell.inset(1.), 4., face);
+            if active && p.style().control_radius.is_none() && cell.h >= 2. {
                 let margin = 8_f32.min(cell.w * 0.2);
                 p.rounded(
                     Rect::new(
@@ -602,7 +602,10 @@ impl Ui<'_> {
         );
         if response.ring
             && tabs.active().is_some()
-            && let Some(path) = tabs.cell(area, tabs.active).inset(1.).rounded_path(4.)
+            && let Some(path) = tabs.cell(area, tabs.active).inset(1.).rounded_path(
+                self.style()
+                    .radius(tabs.cell(area, tabs.active).inset(1.), 4.),
+            )
         {
             self.paint.stroke(&path, 1.5, t.accent);
         }

@@ -189,7 +189,7 @@ impl App {
                 } => {
                     let style = match kind {
                         Content::Question(index) => {
-                            ui.paint.rounded(r, 6., t.background);
+                            ui.paint.control(r, 6., t.background);
                             ui.paint
                                 .rounded(R::new(r.x + 12., r.y + 6., 3., 16.), 1.5, t.accent);
                             if first
@@ -304,7 +304,7 @@ fn team_strip(ui: &mut Ui, r: R, turn: &Turn, selected: Option<usize>) -> Option
         let card = R::new(r.x + 30. + width * j as f32, r.y + 3., width - 8., 49.);
         let active = Some(i) == selected;
         if ui.clickable(card, |p, h, _| {
-            p.rounded(card, 9., if active || h { t.soft } else { t.background });
+            p.control(card, 9., if active || h { t.soft } else { t.background });
             icons::model(p, i, card.x + 19., card.cy(), t.text);
             p.text(
                 R::new(card.x + 37., card.y + 2., card.w - 40., 23.),

@@ -279,12 +279,13 @@ impl Icon {
     }
 
     pub fn button(self, ui: &mut Ui, x: f32, y: f32, color: Color) -> bool {
+        let t = ui.theme;
         let r = Rect::new(x - 19., y - 19., 38., 38.);
         ui.clickable(r, |p, hover, down| {
             if hover {
-                p.rounded(r, 12., if down { 0x454061 } else { 0x343148 });
+                p.control(r, 12., if down { t.border } else { t.soft });
             }
-            self.draw(p, x, y, if hover { INK } else { color });
+            self.draw(p, x, y, if hover { t.text } else { color });
         })
     }
 }

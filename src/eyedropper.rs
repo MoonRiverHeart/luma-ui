@@ -84,8 +84,9 @@ impl Magnifier {
         let rect = |dx, dy, w, h| Rect::new(x + dx, y + dy, w, h);
         let color = self.color();
         let [r, g, b, a] = color.packed().to_be_bytes();
-        p.rounded(rect(0., 0., 202., 252.), 0., 0x444a59);
-        p.rounded(rect(1., 1., 200., 250.), 0., 0x171a24);
+        let palette = p.style().dark;
+        p.rounded(rect(0., 0., 202., 252.), 0., palette.border);
+        p.rounded(rect(1., 1., 200., 250.), 0., palette.background);
         for (i, &pixel) in self.pixels.iter().enumerate() {
             let cell = rect(
                 10. + (i % SIDE) as f32 * 14.,
@@ -93,23 +94,23 @@ impl Magnifier {
                 14.,
                 14.,
             );
-            p.rounded(cell, 0., crate::mix(pixel, 0x292d39, 0.28));
+            p.rounded(cell, 0., crate::mix(pixel, palette.soft, 0.28));
             p.rounded(cell.inset(0.5), 0., pixel);
         }
         p.rounded(rect(91., 91., 20., 20.), 0., 0x12141c);
         p.rounded(rect(93., 93., 16., 16.), 0., 0xffffff);
         p.rounded(rect(95., 95., 12., 12.), 0., color.rgb());
-        p.rounded(rect(11., 203., 38., 38.), 7., 0xffffff);
-        p.rounded(rect(12., 204., 36., 36.), 6., color.rgb());
+        p.control(rect(11., 203., 38., 38.), 7., 0xffffff);
+        p.control(rect(12., 204., 36., 36.), 6., color.rgb());
         p.text(
             rect(59., 199., 137., 23.),
             &color.hex(),
-            Text::new(15., 0xffffff).bold(),
+            Text::new(15., palette.text).bold(),
         );
         p.text(
             rect(59., 222., 139., 21.),
             &format!("RGBA  {r} {g} {b} {a}"),
-            Text::new(12., 0xd3d9ea),
+            Text::new(12., palette.muted),
         );
     }
 }
@@ -127,7 +128,8 @@ impl Ui<'_> {
             && let Some(lens) = Magnifier::at_uv(image, uv)
         {
             // Mark the source after sampling so the target cannot tint itself.
-            self.paint.circle(point[0], point[1], 7., 0x171a24);
+            self.paint
+                .circle(point[0], point[1], 7., self.style().dark.background);
             self.paint.circle(point[0], point[1], 5.5, 0xffffff);
             self.paint
                 .circle(point[0], point[1], 3.5, lens.color().rgb());
@@ -163,7 +165,7 @@ impl Ui<'_> {
             let t = self.theme;
             let fg = if failed { 0xdc5149 } else { t.accent };
             self.paint
-                .rounded(rect, 8., if hit.hover { t.border } else { t.soft });
+                .control(rect, 8., if hit.hover { t.border } else { t.soft });
             let (x, y) = (rect.cx() - 30., rect.cy());
             self.paint
                 .line(&[(x - 6., y + 6.), (x + 4., y - 4.)], 3., fg);

@@ -21,7 +21,7 @@ impl Ui<'_> {
     pub fn color_swatch(&mut self, a: R, label: &str, c: Color, selected: bool) -> bool {
         let t = self.theme;
         self.clickable(a, |p, h, _| {
-            p.rounded(
+            p.control(
                 a,
                 8.,
                 if selected {
@@ -32,7 +32,7 @@ impl Ui<'_> {
                     t.border
                 },
             );
-            p.rounded(a.inset(1.), 7., if selected { t.soft } else { t.surface });
+            p.control(a.inset(1.), 7., if selected { t.soft } else { t.surface });
             p.circle(a.x + 21., a.cy(), 9., t.border);
             p.circle(a.x + 21., a.cy(), 8., c);
             p.text(
@@ -70,9 +70,9 @@ impl Ui<'_> {
     ) -> Option<Color> {
         let t = self.theme;
         let (x, top, w) = (area.x, area.y, area.w);
-        self.paint.rounded(R::new(x, top, 41., 37.), 7., t.border);
+        self.paint.control(R::new(x, top, 41., 37.), 7., t.border);
         self.paint
-            .rounded(R::new(x + 1., top + 1., 39., 35.), 6., value);
+            .control(R::new(x + 1., top + 1., 39., 35.), 6., value);
         editor(self, R::new(x + 50., top, w - 50., 37.));
         let mut changed = None;
         let sw = (w + 5.) / 10.;
@@ -85,8 +85,8 @@ impl Ui<'_> {
             );
             if self.clickable(chip, |p, hover, _| {
                 let selected = hover || c == value;
-                p.rounded(chip, 6., if selected { t.text } else { t.border });
-                p.rounded(chip.inset(if selected { 2. } else { 1. }), 5., c);
+                p.control(chip, 6., if selected { t.text } else { t.border });
+                p.control(chip.inset(if selected { 2. } else { 1. }), 5., c);
             }) {
                 changed = Some(c);
             }

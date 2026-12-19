@@ -72,7 +72,7 @@ impl Ui<'_> {
         let clicked = self.clickable(row, |p, h, _| {
             hovered = h;
             if active || h {
-                p.rounded(
+                p.control(
                     R::new(row.x + 22., row.y, row.w - 22., row.h - 3.),
                     7.,
                     if active {
@@ -142,7 +142,7 @@ impl Ui<'_> {
             hovered = h;
             p.rounded(
                 block,
-                10.,
+                p.style().panel_radius.unwrap_or(10.),
                 if h || item.selected {
                     t.soft
                 } else {

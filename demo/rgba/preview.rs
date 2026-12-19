@@ -45,8 +45,7 @@ impl Preview {
             )
         };
         for r in [canvas, controls] {
-            ui.paint.rounded(r, 18., ui.theme.border);
-            ui.paint.rounded(r.inset(1.), 17., ui.theme.surface);
+            ui.paint.panel(r, ui.theme);
         }
         let pad = if controls.h >= 450. {
             22.
@@ -74,14 +73,15 @@ impl Preview {
         } else {
             "RGBA"
         };
-        ui.paint.text(header, title, Text::new(18., t.text).bold());
+        ui.paint
+            .text(header, title, ui.style().heading(18., t.text));
         let sample = Rect::new(header.right() - 156., header.y, 92., header.h);
         if let Some(color) = ui.eyedropper(sample) {
             self.picker.set_color(color);
         }
         let reset = Rect::new(header.right() - 56., header.y, 56., header.h);
         if ui.clickable(reset, |p, hover, down| {
-            p.rounded(reset, 8., if hover { t.border } else { t.soft });
+            p.control(reset, 8., if hover { t.border } else { t.soft });
             p.text(
                 reset,
                 "重置",
@@ -144,8 +144,8 @@ impl Preview {
             for (x, label, bg) in [(r.x, "白底", 0xffffff), (r.right() - w, "黑底", 0)] {
                 let result = color.over(bg);
                 let swatch = Rect::new(x, r.y, w, r.h - 24.);
-                ui.paint.rounded(swatch, 9., t.border);
-                ui.paint.rounded(swatch.inset(1.), 8., result);
+                ui.paint.control(swatch, 9., t.border);
+                ui.paint.control(swatch.inset(1.), 8., result);
                 let caption = Rect::new(x, swatch.bottom() + 4., w, 20.);
                 ui.paint.text(
                     caption,
@@ -168,10 +168,10 @@ impl Preview {
             ui.paint.text(
                 Rect::new(r.x, r.y, r.w, 42.),
                 "视口预览",
-                Text::new(18., t.text).bold(),
+                ui.style().heading(18., t.text),
             );
             let badge = Rect::new(r.x + 86., r.y + 9., 54., 24.);
-            ui.paint.rounded(badge, 6., t.soft);
+            ui.paint.control(badge, 6., t.soft);
             ui.paint
                 .text(badge, "16 : 9", Text::new(13., t.muted).bold().center());
         }

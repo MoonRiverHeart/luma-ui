@@ -1,5 +1,7 @@
 # 在移动端使用 Luma UI
 
+在风景首页点顶部 **Paper / Classic** 切换风格。右边的深色开关独立控制配色。自定义宿主可在构造 `MobileSurface` 前调用 `Context::with_style`，或在运行中调用 `MobileSurface::set_style` 并请求下一帧。[自定义风格示例](../README.md#切换风格)
+
 Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的普通 Rust 字段和控件，再运行对应平台的构建脚本。原生视图只负责传递触摸、提供可用区域、显示像素和安排重绘。构建脚本从仓库根目录执行，使用稳定版 Rust、Bash 和 Cargo 默认的 `target` 目录。
 
 按顶部 **RGBA** 打开[颜色预览](../demo/rgba/preview.rs)。拖动四条滑轨或点选预设颜色，轻触棋盘格放置标记。横竖屏切换时保留原图位置，点 **风景** 可返回首页。小屏会优先显示拾色器和视口，空间允许时再显示合成色。手机示例尚未接入软键盘，手动输入 HEX 和通道数值可用桌面版。[操作说明和坐标示例](../README.md#在视口中预览-rgba-颜色)

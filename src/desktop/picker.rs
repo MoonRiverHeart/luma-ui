@@ -109,7 +109,8 @@ impl<F> App<F> {
         self.ui.event(Event::Blur);
         self.ui.input.pick.failed = None;
         match Session::start(events, window, owner, origin, pos) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.ui.set_style(self.ui.style());
                 self.ui.input.pick.pending = Some(owner);
                 if self.ui.input.pick.portal {
                     window.request_redraw();
@@ -327,7 +328,7 @@ impl Session {
                             let logical = |r: Rect| {
                                 Rect::new(r.x / scale, r.y / scale, r.w / scale, r.h / scale)
                             };
-                            ui.clear(0x171a24);
+                            ui.clear(ui.style().dark.background);
                             ui.paint.image_fit(logical(view.image), image);
                             if let Some(sample) = &sample {
                                 let pos = Magnifier::position(

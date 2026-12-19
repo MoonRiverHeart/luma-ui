@@ -19,19 +19,36 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 mod picker;
 
 /// Single native window. Sizes are in logical pixels.
-pub struct Window(WindowAttributes);
+pub struct Window {
+    config: WindowAttributes,
+    style: crate::Style,
+    style_switch: bool,
+}
 
 impl Window {
     pub fn new(title: &str, [w, h]: [u32; 2]) -> Self {
-        Self(
-            NativeWindow::default_attributes()
+        Self {
+            config: NativeWindow::default_attributes()
                 .with_title(title)
                 .with_inner_size(LogicalSize::new(w, h)),
-        )
+            style: crate::Style::default(),
+            style_switch: false,
+        }
+    }
+
+    pub fn with_style(mut self, style: crate::Style) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Opt into the F6 preset shortcut. Off by default for embedding applications.
+    pub fn with_style_switch(mut self) -> Self {
+        self.style_switch = true;
+        self
     }
 
     pub fn min_size(mut self, [w, h]: [u32; 2]) -> Self {
-        self.0 = self.0.with_min_inner_size(LogicalSize::new(w, h));
+        self.config = self.config.with_min_inner_size(LogicalSize::new(w, h));
         self
     }
 
@@ -41,12 +58,13 @@ impl Window {
         let events = EventLoop::new()?;
         events.set_control_flow(ControlFlow::Wait);
         let mut app = App {
-            config: self.0,
+            config: self.config,
             view,
             screen: None,
             #[cfg(feature = "screen-picker")]
             picker: None,
-            ui: Context::default(),
+            ui: Context::default().with_style(self.style),
+            style_switch: self.style_switch,
             mods: ModifiersState::empty(),
             error: None,
         };
@@ -194,6 +212,7 @@ fn present_pixels(pixels: &Pixmap, frame: &mut [u32], stride: usize, preview: bo
 
 struct App<F> {
     config: WindowAttributes,
+    style_switch: bool,
     view: F,
     ui: Context,
     screen: Option<Screen>,
@@ -333,6 +352,13 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
                 let shortcut = self.mods.control_key() || self.mods.super_key();
                 let multiline = self.ui.input.multiline();
                 match event.logical_key {
+                    WKey::Named(NamedKey::F6) if self.style_switch => {
+                        if !event.repeat {
+                            self.ui.set_style(self.ui.style().toggled());
+                            window.request_redraw();
+                        }
+                        return;
+                    }
                     WKey::Named(NamedKey::Tab) => Event::Tab {
                         reverse: self.mods.shift_key(),
                     },

@@ -136,25 +136,31 @@ impl Default for Workbench {
 
 fn title(ui: &mut Ui, rect: Rect, text: &str) {
     ui.paint
-        .text(rect.inset(4.), text, Text::new(13., THEME.muted).bold());
+        .text(rect.inset(4.), text, Text::new(13., ui.theme.muted).bold());
 }
 
 fn section(ui: &mut Ui, text: &str) {
     let row = ui.take(28.);
-    ui.paint.text(row, text, Text::new(13., THEME.muted).bold());
+    ui.paint
+        .text(row, text, Text::new(13., ui.theme.muted).bold());
 }
 
 impl Workbench {
     fn view(&mut self, ui: &mut Ui<'_>) {
-        ui.theme = THEME;
-        ui.clear(THEME.surface);
+        ui.theme = if ui.style() == luma_ui::Style::CLASSIC {
+            THEME
+        } else {
+            ui.style().dark
+        };
+        ui.clear(ui.theme.surface);
         let r = ui.content_bounds();
         let header = Rect::new(r.x, r.y, r.w, 60.);
         let main = Rect::new(r.x, header.bottom() + 1., r.w, r.h - 93.);
         let footer = Rect::new(r.x, main.bottom() + 1., r.w, 31.);
         self.header(ui, header);
         for y in [header.bottom(), main.bottom()] {
-            ui.paint.line(&[(r.x, y), (r.right(), y)], 1., THEME.border);
+            ui.paint
+                .line(&[(r.x, y), (r.right(), y)], 1., ui.theme.border);
         }
         self.left.set_limits(192. / r.w, 0.30);
         let sides = ui.dock_split(main, &mut self.left);
@@ -178,17 +184,18 @@ impl Workbench {
         ui.paint.text(
             Rect::new(33., footer.y, footer.w * 0.4, footer.h),
             &status,
-            Text::new(13., THEME.muted),
+            Text::new(13., ui.theme.muted),
         );
         ui.paint.text(
             footer.inset(7.),
             "Select a planet to edit   ·   Drag the dividers or tabs   ",
-            Text::new(13., THEME.muted).right(),
+            Text::new(13., ui.theme.muted).right(),
         );
     }
 
     fn header(&mut self, ui: &mut Ui<'_>, r: Rect) {
-        for (i, color) in [THEME.accent, 0x98c4ff, 0xc0e0ff].into_iter().enumerate() {
+        let t = ui.theme;
+        for (i, color) in [t.accent, 0x98c4ff, 0xc0e0ff].into_iter().enumerate() {
             let x = 21. + i as f32 * 8.;
             ui.paint
                 .line(&[(x, r.cy() + 8.), (x + 8., r.cy() - 8.)], 5., color);
@@ -196,18 +203,18 @@ impl Workbench {
         ui.paint.text(
             Rect::new(59., r.y, 79., r.h),
             "Luma",
-            Text::new(21., THEME.text).bold(),
+            ui.style().heading(21., t.text),
         );
-        ui.paint.line(&[(137., 19.), (137., 41.)], 1., THEME.border);
+        ui.paint.line(&[(137., 19.), (137., 41.)], 1., t.border);
         ui.paint.text(
             Rect::new(158., r.y, 300., r.h),
             "Orbit study",
-            Text::new(16., THEME.text),
+            Text::new(16., t.text),
         );
         ui.paint.text(
             Rect::new(r.cx() - 189., r.y, 51., r.h),
             "Frame",
-            Text::new(14., THEME.muted),
+            Text::new(14., t.muted),
         );
         ui.at(Rect::new(r.cx() - 134., r.y + 13., 268., 34.), |ui| {
             if ui.segmented(&["Auto", "16:9", "4:3", "1:1"], &mut self.aspect) {
@@ -219,28 +226,25 @@ impl Workbench {
         });
         let reset = Rect::new(r.right() - 133., r.y + 13., 113., 34.);
         if ui.clickable(reset, |p, hover, down| {
-            p.rounded(
+            p.control(
                 reset,
                 8.,
                 if down {
-                    THEME.pressed
+                    t.pressed
                 } else if hover {
-                    THEME.border
+                    t.border
                 } else {
-                    THEME.soft
+                    t.soft
                 },
             );
-            p.text(
-                reset,
-                "Reset scene",
-                Text::new(14., THEME.text).bold().center(),
-            );
+            p.text(reset, "Reset scene", Text::new(14., t.text).bold().center());
         }) {
             *self = Self::default();
         }
     }
 
     fn outliner(&mut self, ui: &mut Ui<'_>, area: Rect) {
+        let t = ui.theme;
         let r = area.inset(14.);
         title(ui, Rect::new(r.x, r.y, r.w, 28.), "OUTLINER");
         let library_y = r.bottom() - 210.;
@@ -250,7 +254,7 @@ impl Workbench {
         ui.paint.line(
             &[(area.x, library_y), (area.right(), library_y)],
             1.,
-            THEME.border,
+            t.border,
         );
         title(ui, Rect::new(r.x, library_y + 11., r.w, 28.), "MATERIALS");
         let palette = luma_ui::grid::Grid::new(
@@ -265,20 +269,13 @@ impl Workbench {
             let cell = palette.cell(i).inset(3.);
             let selected = self.objects[active].tint.color() == scene::tint(i);
             if ui.clickable(cell, |p, hover, down| {
-                p.rounded(
-                    cell,
-                    8.,
-                    if hover || down {
-                        THEME.border
-                    } else {
-                        THEME.soft
-                    },
-                );
+                let radius = p.style().panel_radius.unwrap_or(8.).min(20.);
+                p.rounded(cell, radius, if hover || down { t.border } else { t.soft });
                 if selected {
                     p.stroke(
-                        &cell.inset(0.8).rounded_path(8.).unwrap(),
+                        &cell.inset(0.8).rounded_path(radius).unwrap(),
                         1.6,
-                        THEME.accent,
+                        t.accent,
                     );
                 }
                 p.image_fit(
@@ -288,7 +285,7 @@ impl Workbench {
                 p.text(
                     Rect::new(cell.x, cell.y + 48., cell.w, 22.),
                     label,
-                    Text::new(12., THEME.text).center(),
+                    Text::new(12., t.text).center(),
                 );
             }) {
                 self.objects[active].tint.set_color(scene::tint(i));
@@ -317,7 +314,7 @@ impl Workbench {
             ui.paint.text(
                 Rect::new(head.x + 54., head.y, head.w - 54., head.h),
                 object.name(),
-                Text::new(20., THEME.text).bold(),
+                ui.style().heading(20., ui.theme.text),
             );
             ui.space(4.);
             let identity = ui.inspector(&mut object.fields[..2]);
@@ -420,7 +417,7 @@ impl Workbench {
                     ui.paint.line(
                         &[(x - dx * 12., y), (x, y), (x, y - dy * 12.)],
                         1.5,
-                        THEME.accent,
+                        ui.theme.accent,
                     );
                 }
             }
@@ -441,6 +438,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     Window::new("Luma · Orbit study", SIZE)
+        .with_style_switch()
         .min_size([960, 750])
         .run(move |ui| app.view(ui))
 }

@@ -85,6 +85,7 @@ pub struct Text {
     pub size: f32,
     pub color: Color,
     bold: bool,
+    serif: bool,
     align: Align,
 }
 
@@ -94,8 +95,13 @@ impl Text {
             size,
             color,
             bold: false,
+            serif: false,
             align: Align::Start,
         }
+    }
+    pub fn serif(mut self) -> Self {
+        self.serif = true;
+        self
     }
     pub fn bold(mut self) -> Self {
         self.bold = true;
@@ -138,11 +144,12 @@ struct BitmapMetrics<'a> {
     fonts: &'a mut Fonts,
     px: f32,
     bold: bool,
+    serif: bool,
 }
 
 impl FontMetrics for BitmapMetrics<'_> {
     fn line_metrics(&self) -> LineMetrics {
-        let (ascent, line_height) = self.fonts.line_metrics(self.px, self.bold);
+        let (ascent, line_height) = self.fonts.line_metrics(self.px, self.bold, self.serif);
         LineMetrics {
             ascent,
             line_height,
@@ -150,7 +157,7 @@ impl FontMetrics for BitmapMetrics<'_> {
     }
 
     fn glyph(&mut self, character: char) -> GlyphMetrics {
-        let g = self.fonts.glyph(character, self.px, self.bold);
+        let g = self.fonts.glyph(character, self.px, self.bold, self.serif);
         GlyphMetrics {
             advance_x: g.advance,
             bearing_x: g.left as f32,
@@ -163,6 +170,7 @@ impl FontMetrics for BitmapMetrics<'_> {
 }
 
 pub struct Painter<'a> {
+    pub(crate) style: crate::Style,
     pub(crate) target: &'a mut Pixmap,
     pub(crate) fonts: &'a mut Fonts,
     pub(crate) scale: f32,
@@ -171,6 +179,19 @@ pub struct Painter<'a> {
 }
 
 impl Painter<'_> {
+    pub fn style(&self) -> crate::Style {
+        self.style
+    }
+    /// Draw a button, chip or input using the active geometry.
+    pub fn control(&mut self, r: Rect, classic_radius: f32, c: Color) {
+        self.rounded(r, self.style.radius(r, classic_radius), c)
+    }
+    pub fn panel(&mut self, r: Rect, t: crate::Theme) {
+        let radius = self.style.panel_radius.unwrap_or(18.);
+        self.rounded(r, radius, t.border);
+        self.rounded(r.inset(1.), (radius - 1.).max(0.), t.surface);
+    }
+
     pub fn scale(&self) -> f32 {
         self.scale
     }
@@ -345,6 +366,7 @@ impl Painter<'_> {
             fonts: self.fonts,
             px: style.size * self.scale,
             bold: style.bold,
+            serif: style.serif,
         }
     }
 
@@ -395,9 +417,12 @@ impl Painter<'_> {
             if x >= end_x || x + width <= start_x || y >= end_y || y + height <= start_y {
                 continue;
             }
-            let glyph = self
-                .fonts
-                .glyph(positioned.character, style.size * s, style.bold);
+            let glyph = self.fonts.glyph(
+                positioned.character,
+                style.size * s,
+                style.bold,
+                style.serif,
+            );
             for py in y.max(start_y)..(y + height).min(end_y) {
                 for px in x.max(start_x)..(x + width).min(end_x) {
                     let a = glyph.mask[((py - y) * width + px - x) as usize] as u16;
