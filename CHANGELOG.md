@@ -1,3 +1,20 @@
+# Luma UI v0.3.1
+
+2026-12-19
+
+### 控件动画与刷新节奏
+
+- 修复鼠标停在复选框上时勾选动画跳到终态的问题。开关、复选框和分段选择从点击当帧开始计时，按钮悬停与按下、滑块悬停都有过渡。拖动时滑块位置直接跟随指针。
+- 桌面按显示器报告的刷新率安排动画，减少定时唤醒误差的累积。移动端默认请求下一次系统刷新。应用仍可显式设置帧间隔，自定义动画可调用 `ui.request_animation_frame()`。
+- 新增[动画检测示例](https://github.com/MoonRiverHeart/luma-ui/blob/v0.3.1/README.md#怎样确认动画真的在动)。在源码目录运行 `cargo run --release --example motion_probe`，可比较重绘次数、画面变化次数和相邻变化的最长间隔。
+- 本地 200 Hz 离屏测试中，复选框在 30 次重绘里有像素变化的次数从 2 次提高到 29 次。实际显示帧率还受屏幕刷新率和绘制负载影响，高分辨率场景仍可能超过每帧 5 毫秒的预算。
+
+### 下载与安装
+
+桌面包支持 Linux x86_64、Windows x86_64 和 macOS arm64。解压后运行 `gallery` 体验控件动画，运行 `atlas` 测试连续交互。
+
+Android APK 使用临时测试签名。iOS 提供模拟器应用、未签名真机 IPA 和开发包。OpenHarmony HAP 未签名，华为手机请用鸿蒙工程包在 DevEco Studio 中配置签名。[移动端说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.3.1/mobile/README.md)
+
 # Luma UI v0.3.0
 
 2026-12-19

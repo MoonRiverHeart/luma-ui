@@ -189,7 +189,7 @@ impl Context {
 
     /// Target cadence during transitions and live desktop resizing. This
     /// doesn't start an idle render loop or override the compositor.
-    /// Pass None to restore the default 16 ms cadence.
+    /// Pass None to follow the host display again (16 ms fallback).
     pub fn set_frame_interval(&mut self, interval: Option<Duration>) {
         self.motion.interval =
             interval.map(|d| d.clamp(Duration::from_millis(1), Duration::from_secs(1)));
@@ -324,7 +324,7 @@ impl Ui<'_> {
         }
         let (value, active) = self.motion.value(target, duration);
         if active {
-            self.request_redraw_after(self.motion.interval());
+            self.request_animation_frame();
         }
         value
     }
@@ -335,6 +335,12 @@ impl Ui<'_> {
 
     pub fn request_redraw(&mut self) {
         self.input.redraw = true;
+    }
+
+    /// Request the next animation frame. Call only while the animation is active.
+    pub fn request_animation_frame(&mut self) {
+        self.motion.animating = true;
+        self.request_redraw_after(self.motion.interval());
     }
 
     /// Wake once after the shortest requested interval in this frame.

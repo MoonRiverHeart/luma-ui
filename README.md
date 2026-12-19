@@ -345,7 +345,19 @@ cargo run --locked --example activity --features rich-text
 
 ## 动画和窗口缩放
 
-开关、分段选择和深浅主题会平滑过渡。自定义控件可以用 `ui.animate(target, duration)` 插值，首次绘制直接显示目标值，中途反向时从当前位置继续。每帧保持调用顺序稳定。动画完成后停止请求新帧。
+开关、复选框、分段选择和深浅主题会平滑过渡。按钮的悬停和按下、滑块的悬停都有过渡，滑块位置直接跟随指针。自定义控件可以用 `ui.animate(target, duration)` 插值，首次绘制直接显示目标值，中途反向时从当前位置继续。每帧保持调用顺序稳定。动画完成后停止请求新帧。
+
+桌面窗口默认按当前显示器报告的刷新率请求动画帧，读取失败时使用 16 毫秒。移动端默认由宿主安排下一次屏幕刷新。可以用 `Context::set_frame_interval` 显式调整间隔。使用自定义时钟时，在动画仍需推进的帧调用 `ui.request_animation_frame()`。普通延时任务继续使用 `ui.request_redraw_after(delay)`。
+
+### 怎样确认动画真的在动
+
+运行 `cargo run --release --example motion_probe`，按 60、120、200 Hz 三档请求间隔离屏测量。除滑块拖动持续输入 20 次移动外，每项只注入一次点击或悬停，随后按控件请求的时间重绘，直到空闲。
+
+- `draws` 统计重绘次数，`changed_frames` 统计与前一帧 RGBA 像素不同的次数，包含最初的交互反馈。
+- `first_change_ms` 和 `last_change_ms` 表示从输入到第一次和最后一次画面变化的时间。`max_change_gap_ms` 是相邻两次变化之间的最长间隔，只有一次变化时记为 0。
+- 如果 `last_change_ms` 很小，`settle_ms` 却很长，说明后续重绘可能没有可见变化。轻微的颜色和位置变化也可能被像素取整抵消。这个测试衡量控件输出，Atlas 压测衡量连续输入时的吞吐量，两者都无法直接测量物理屏幕实际显示的帧数。
+
+### 窗口缩放
 
 - 用 `ui.bounds()` 绘制铺满窗口的背景。用 `ui.content_bounds()` 布置需要跟随最大化和还原过渡的内容。原生窗口外框和最小化效果由操作系统控制。
 - 高成本图层可在 `ui.paint.is_resizing()` 为真时通过 `ui.paint.image_fit(rect, &cached)` 复用。连续拖动过程中合并尺寸事件，停止约 100 毫秒后按实际尺寸精绘。大幅跳变的内容过渡持续约 180 毫秒。

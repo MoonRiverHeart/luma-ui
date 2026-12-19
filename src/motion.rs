@@ -28,6 +28,8 @@ impl Tween {
 pub(crate) struct Motion {
     now: Option<Instant>,
     pub interval: Option<Duration>,
+    pub display_interval: Option<Duration>,
+    pub animating: bool,
     pub bounds: Rect,
     zoom: Option<(Instant, f32, f32)>,
     settle: Option<Instant>,
@@ -39,13 +41,17 @@ pub(crate) struct Motion {
 
 impl Motion {
     pub fn interval(&self) -> Duration {
-        self.interval.unwrap_or(FRAME)
+        self.interval.or(self.display_interval).unwrap_or(FRAME)
     }
 
     pub fn begin(&mut self, bounds: Rect, now: Instant) -> (Rect, Option<Duration>) {
-        self.now = Some(now);
-        self.controls
-            .retain(|_, v| now.saturating_duration_since(v.time) < Duration::from_secs(2));
+        // An idle window can sleep for minutes while the pointer stays over a control.
+        let previous = self.now.replace(now);
+        self.controls.retain(|_, v| {
+            Some(v.time) == previous
+                || now.saturating_duration_since(v.time) < Duration::from_secs(2)
+        });
+        self.animating = false;
         self.index = 0;
         let old = std::mem::replace(&mut self.bounds, bounds);
         let dx = old.w - bounds.w;
@@ -59,6 +65,7 @@ impl Motion {
         if let Some((start, dw, dh)) = self.zoom {
             let elapsed = now.duration_since(start);
             if elapsed < ZOOM {
+                self.animating = true;
                 let k = (1. - elapsed.as_secs_f32() / ZOOM.as_secs_f32()).powi(3);
                 let (x, y) = (dw * k, dh * k);
                 return (
@@ -83,6 +90,11 @@ impl Motion {
         }
         let tween = &mut self.values[self.index];
         self.index += 1;
+        if duration.is_zero() {
+            tween.from = target;
+            tween.to = target;
+            return (target, false);
+        }
         let value = tween.sample(now, duration);
         if tween.to != target {
             *tween = Tween {
@@ -91,8 +103,7 @@ impl Motion {
                 to: target,
             };
         }
-        let current = tween.sample(now, duration);
-        (current, current != target)
+        (value, value != target)
     }
 
     pub fn end(&mut self) {
@@ -102,11 +113,23 @@ impl Motion {
 
 struct Control {
     value: [f32; 2],
+    goal: [f32; 2],
     time: Instant,
 }
 
 impl Ui<'_> {
-    /// Control hover/press transitions are local to this context.
+    pub(crate) fn animate_control(&mut self, target: f32, ms: u64) -> f32 {
+        self.animate(
+            target,
+            if self.motion.reduce_motion {
+                Duration::ZERO
+            } else {
+                Duration::from_millis(ms)
+            },
+        )
+    }
+
+    /// Enable or disable built-in control transitions for this context.
     pub fn set_control_animations(&mut self, enabled: bool) {
         self.motion.reduce_motion = !enabled;
         if !enabled {
@@ -129,27 +152,25 @@ impl Ui<'_> {
         }
         let v = controls.entry(key).or_insert(Control {
             value: [0., 0.],
+            goal: [0., 0.],
             time: now,
         });
-        let dt = now
-            .saturating_duration_since(v.time)
-            .as_secs_f32()
-            .clamp(0.001, 0.036);
+        let elapsed = now.saturating_duration_since(v.time).as_secs_f32();
         v.time = now;
         for (i, target) in goal.into_iter().enumerate() {
-            let d = target - v.value[i];
-            if d.abs() > 0.015 {
-                v.value[i] += d * (1. - (-dt * if i == 0 { 27. } else { 50. }).exp());
-            } else {
-                v.value[i] = target;
-            }
+            // Start on the input frame. Extra redraws at the same timestamp must
+            // not advance the effect, and a late frame should catch up in one step.
+            let dt = if v.goal[i] == target { elapsed } else { 0.001 };
+            let step = dt / [0.10, 0.07][i];
+            v.value[i] += (target - v.value[i]).clamp(-step, step);
         }
+        v.goal = goal;
         let value = v.value;
         if value == [0., 0.] {
             controls.remove(&key);
         }
         if value != goal {
-            self.request_redraw_after(self.motion.interval());
+            self.request_animation_frame();
         }
         (value[0], value[1])
     }
@@ -202,6 +223,90 @@ mod tests {
         assert_eq!(sample(&mut b, true, false), ((0., 0.), None));
         assert_eq!(sample(&mut a, false, true), ((1., 0.), None));
         assert_eq!(sample(&mut a, true, false), ((0., 0.), None));
+    }
+
+    #[test]
+    fn hovered_checkbox_samples_the_click_frame_and_animates_both_ways() {
+        use crate::{Context, Event, Pixmap};
+        let mut ctx = Context::default();
+        let start = Instant::now();
+        let bounds = Rect::new(0., 0., 160., 70.);
+        let mut pixels = Pixmap::new(160, 70).unwrap();
+        let mut checked = false;
+        let mut sample = |ms, click| {
+            if click {
+                ctx.event(Event::Down);
+                ctx.event(Event::Up);
+            }
+            let layout = ctx.motion.begin(bounds, start + Duration::from_millis(ms));
+            ctx.paint_frame(&mut pixels, 1., layout, None, |ui| {
+                assert_eq!(ui.checkbox("Check", &mut checked), click);
+            });
+            ctx.event(Event::Move(30., 34.));
+            (pixels.data().to_vec(), ctx.redraw_after())
+        };
+        sample(0, false);
+        let empty = sample(10, false).0;
+        assert_eq!(sample(20, true), (empty.clone(), Some(FRAME)));
+        let half = sample(90, false).0;
+        let (full, wake) = sample(160, false);
+        assert_eq!(wake, None);
+        assert!(empty != half && half != full && empty != full);
+        assert_eq!(sample(200, true).1, Some(FRAME));
+        assert!(sample(270, false).0 == half);
+        assert!(sample(340, false) == (empty, None));
+    }
+
+    #[test]
+    fn segment_starts_on_click_and_reduced_motion_finishes_it() {
+        use crate::{Context, Event, Pixmap};
+        let mut ctx = Context::default();
+        let mut image = Pixmap::new(300, 90).unwrap();
+        let mut selected = 0;
+        let mut draw = |ctx: &mut Context, enabled| {
+            ctx.render(&mut image, 1., |ui| {
+                ui.set_control_animations(enabled);
+                ui.segmented(&["A", "B", "C"], &mut selected);
+            });
+            (selected, ctx.redraw_after())
+        };
+        ctx.motion.display_interval = Some(Duration::from_millis(8));
+        assert_eq!(draw(&mut ctx, true), (0, None));
+        ctx.event(Event::Move(240., 34.));
+        ctx.event(Event::Down);
+        ctx.event(Event::Up);
+        assert_eq!(draw(&mut ctx, true), (2, Some(Duration::from_millis(8))));
+        assert_eq!(draw(&mut ctx, false), (2, None));
+        assert_eq!(draw(&mut ctx, true), (2, None));
+    }
+
+    #[test]
+    fn hover_uses_elapsed_time_and_stays_settled_across_idle() {
+        use crate::{Context, Pixmap};
+        let mut ctx = Context::default();
+        let mut image = Pixmap::new(80, 60).unwrap();
+        let start = Instant::now();
+        let mut sample = |ms, hover| {
+            let layout = ctx.motion.begin(
+                Rect::new(0., 0., 80., 60.),
+                start + Duration::from_millis(ms),
+            );
+            let mut value = 0.;
+            ctx.paint_frame(&mut image, 1., layout, None, |ui| {
+                value = ui.control_motion(ui.bounds(), (hover, false)).0;
+            });
+            (value, ctx.redraw_after())
+        };
+        let mid = {
+            sample(0, true);
+            sample(55, true)
+        };
+        assert!(mid.0 > 0.4 && mid.0 < 0.6);
+        assert_eq!(mid, sample(55, true));
+        assert_eq!(sample(200, true), (1., None));
+        assert_eq!(sample(5000, true), (1., None));
+        assert!(sample(5010, false).0 > 0.9);
+        assert_eq!(sample(5200, false), (0., None));
     }
 
     #[test]

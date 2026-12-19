@@ -74,7 +74,9 @@ impl MobileSurface {
     pub fn suspend(&mut self) {
         // Discard clicks queued for the old layout, retaining cached fonts.
         self.context.input = Default::default();
+        let interval = self.context.motion.interval;
         self.context.motion = Default::default();
+        self.context.set_frame_interval(interval);
         self.pixels = None;
         if let Some(scene) = &mut self.scene {
             **scene = Default::default();
@@ -82,6 +84,7 @@ impl MobileSurface {
         self.wake = None;
     }
 
+    /// Zero means the next native display callback, not a synchronous redraw loop.
     pub fn redraw_after(&self) -> Option<Duration> {
         self.wake
     }
@@ -130,7 +133,9 @@ impl MobileSurface {
                 ui.content = safe;
                 ui.area = safe.inset(20.);
                 view(ui);
-            }) {
+            })
+            || (self.context.motion.animating && self.context.motion.interval.is_none())
+        {
             Some(Duration::ZERO)
         } else {
             self.context.redraw_after()

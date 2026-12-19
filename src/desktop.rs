@@ -122,6 +122,8 @@ struct Screen {
     ime: bool,
     cursor: CursorIcon,
     next_frame: Option<Instant>,
+    animation_deadline: Option<Instant>,
+    refresh_display: bool,
     hidden: bool,
     continuous: bool,
     scene: Option<Box<crate::paint::Scene>>,
@@ -141,6 +143,8 @@ impl Screen {
             ime: false,
             cursor: CursorIcon::Default,
             next_frame: None,
+            animation_deadline: None,
+            refresh_display: true,
             hidden: false,
             continuous: false,
             scene: None,
@@ -177,6 +181,14 @@ impl Screen {
             size.width as f32 / scale,
             size.height as f32 / scale,
         );
+        if self.refresh_display {
+            ui.motion.display_interval = w
+                .current_monitor()
+                .and_then(|monitor| monitor.refresh_rate_millihertz())
+                .filter(|rate| (30_000..=500_000).contains(rate))
+                .map(|rate| Duration::from_secs_f64(1000. / f64::from(rate)));
+            self.refresh_display = false;
+        }
         app.before_frame(ui);
         let layout = ui.motion.begin(bounds, start);
         // Limit raster work on dense displays only during interactive drags.
@@ -236,7 +248,7 @@ impl Screen {
         } else {
             frame.present_with_damage(&damage)?;
         }
-        self.continuous = again;
+        self.continuous = again || ui.motion.animating;
         let submitted_at = Instant::now();
         if app
             .presented(FrameTiming {
@@ -270,15 +282,39 @@ impl Screen {
             w.set_cursor(cursor);
             self.cursor = cursor;
         }
-        self.next_frame = Some(start + ui.motion.interval());
+        let interval = ui.motion.interval();
+        self.next_frame = Some(start + interval);
+        self.animation_deadline = ui
+            .motion
+            .animating
+            .then(|| next_animation_frame(self.animation_deadline, start, interval));
         if again {
             w.request_redraw();
         }
         Ok(Some(
             ui.redraw_after()
                 .and_then(|delay| start.checked_add(delay))
+                .into_iter()
+                .chain(self.animation_deadline)
+                .min()
                 .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
         ))
+    }
+}
+
+// Keep the animation on its original clock. Input may arrive before the
+// deadline and OS timer wakeups often arrive a fraction of a frame late.
+// After a missed interval, resume from now instead of replaying stale frames.
+fn next_animation_frame(previous: Option<Instant>, start: Instant, interval: Duration) -> Instant {
+    let Some(due) = previous else {
+        return start + interval;
+    };
+    if due > start {
+        due.min(start + interval)
+    } else if start - due < interval {
+        due + interval
+    } else {
+        start + interval
     }
 }
 
@@ -515,7 +551,15 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
                 events.set_control_flow(ControlFlow::Wait);
                 return;
             }
-            Resized(_) | ScaleFactorChanged { .. } => return window.request_redraw(),
+            Moved(_) => {
+                screen.refresh_display = true;
+                return;
+            }
+            ScaleFactorChanged { .. } => {
+                screen.refresh_display = true;
+                return window.request_redraw();
+            }
+            Resized(_) => return window.request_redraw(),
             RedrawRequested => {
                 match screen.draw(&mut self.ui, &mut self.view) {
                     Ok(Some(flow)) => events.set_control_flow(flow),
@@ -641,6 +685,23 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animation_clock_resists_input_and_timer_drift() {
+        let t = Instant::now();
+        let step = Duration::from_millis(5);
+        let due = next_animation_frame(None, t, step);
+        assert_eq!(due, t + step);
+        assert_eq!(next_animation_frame(Some(due), t + step / 2, step), due);
+        assert_eq!(
+            next_animation_frame(Some(due), due + step / 5, step),
+            due + step
+        );
+        assert_eq!(
+            next_animation_frame(Some(due), due + step * 3, step),
+            due + step * 4
+        );
+    }
 
     #[test]
     fn scattered_damage_stays_bounded_and_matches_full_conversion() {

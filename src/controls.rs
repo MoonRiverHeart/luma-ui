@@ -76,6 +76,11 @@ pub fn checkbox(
     hover: bool,
     progress: f32,
 ) -> Rect {
+    let progress = if progress.is_finite() {
+        progress.clamp(0., 1.)
+    } else {
+        u8::from(checked) as f32
+    };
     let color = if hover {
         t.hover
     } else {
@@ -86,18 +91,34 @@ pub fn checkbox(
     let size = CHECK_SIZE * s;
     let box_rect = Rect::new(r.x, cy - size * 0.5, size, size);
     p.control(box_rect, 5. * s, color);
-    if checked {
-        p.line(
-            &[
-                (r.x + 4.5 * s, cy),
-                (r.x + 8. * s, cy + 3.5 * s),
-                (r.x + 14.5 * s, cy - 3.5 * s),
-            ],
-            2. * s,
-            t.on_accent(),
+    if progress < 1. {
+        p.control(
+            box_rect.inset(1.5 * s),
+            3.5 * s,
+            mix(t.surface, color, progress),
         );
-    } else {
-        p.control(box_rect.inset(1.5 * s), 3.5 * s, t.surface);
+    }
+    if progress > 0. {
+        // Trace both strokes at approximately uniform speed, including on reversal.
+        let a = (r.x + 4.5 * s, cy);
+        let b = (r.x + 8. * s, cy + 3.5 * s);
+        let c = (r.x + 14.5 * s, cy - 3.5 * s);
+        let ink = mix(t.surface, t.on_accent(), (progress * 2.).min(1.));
+        if progress < 1. / 3. {
+            let t = progress * 3.;
+            p.line(
+                &[a, (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)],
+                2. * s,
+                ink,
+            );
+        } else {
+            let t = (progress * 3. - 1.) * 0.5;
+            p.line(
+                &[a, b, (b.0 + (c.0 - b.0) * t, b.1 + (c.1 - b.1) * t)],
+                2. * s,
+                ink,
+            );
+        }
     }
     Rect::new(r.x + CHECK_LABEL_OFFSET, r.y, r.w - CHECK_LABEL_OFFSET, r.h)
 }
@@ -126,6 +147,16 @@ impl SliderTrack {
     }
 
     pub fn paint(self, p: &mut impl ControlPainter, t: Theme, fraction: f32, active: bool) {
+        self.paint_emphasis(p, t, fraction, u8::from(active) as f32);
+    }
+
+    pub(crate) fn paint_emphasis(
+        self,
+        p: &mut impl ControlPainter,
+        t: Theme,
+        fraction: f32,
+        emphasis: f32,
+    ) {
         let r = self.rect;
         if self.radius <= 0. {
             return;
@@ -142,12 +173,8 @@ impl SliderTrack {
             half,
             t.accent,
         );
-        let radius = if active {
-            (self.radius + 1.).min(r.h / 2.)
-        } else {
-            self.radius
-        };
-        p.circle(x, r.cy(), radius, t.accent);
+        let radius = (self.radius + emphasis).min(r.h / 2.);
+        p.circle(x, r.cy(), radius, mix(t.accent, t.hover, emphasis));
         p.circle(x, r.cy(), self.radius * 0.72, t.surface);
     }
 }

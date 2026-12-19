@@ -162,3 +162,25 @@ fn retained_mobile_surface_repaints_after_suspend_and_rotation() {
     s.set_incremental(false);
     assert_eq!(s.render(640, 512, 2., view).unwrap(), rotated);
 }
+
+#[test]
+fn native_animation_wakes_on_display_callback_and_preserves_explicit_cadence() {
+    let mut s = surface();
+    s.render(100, 100, 1., |ui| {
+        ui.request_redraw_after(Duration::from_millis(80));
+        ui.request_animation_frame();
+    })
+    .unwrap();
+    assert_eq!(s.redraw_after(), Some(Duration::ZERO));
+    s.render(100, 100, 1., |_| {}).unwrap();
+    assert_eq!(s.redraw_after(), None);
+
+    let mut ctx = Context::default();
+    let step = Duration::from_millis(8);
+    ctx.set_frame_interval(Some(step));
+    let mut s = MobileSurface::new(ctx);
+    s.suspend();
+    s.render(100, 100, 1., |ui| ui.request_animation_frame())
+        .unwrap();
+    assert_eq!(s.redraw_after(), Some(step));
+}

@@ -45,14 +45,19 @@ impl Ui<'_> {
         }
     }
 
-    /// Custom control with standard focus, hover and activation behavior.
-    pub fn clickable(&mut self, rect: Rect, draw: impl FnOnce(&mut Painter, bool, bool)) -> bool {
-        let response = self.input.register(rect, Kind::Button);
-        if response.ring {
+    fn button_hit(&mut self, rect: Rect) -> crate::input::Response {
+        let hit = self.input.register(rect, Kind::Button);
+        self.input.redraw |= hit.clicked;
+        if hit.ring {
             self.ring(rect);
         }
+        hit
+    }
+
+    /// Custom control with standard focus, hover and activation behavior.
+    pub fn clickable(&mut self, rect: Rect, draw: impl FnOnce(&mut Painter, bool, bool)) -> bool {
+        let response = self.button_hit(rect);
         draw(&mut self.paint, response.hover, response.pressed);
-        self.input.redraw |= response.clicked;
         response.clicked
     }
 
@@ -75,17 +80,24 @@ impl Ui<'_> {
         let gap = if icon.is_some() { 27. } else { 0. };
         let width = self.paint.measure(label, text) + gap;
         let r = self.allocate(width + 40., 44.);
-        self.clickable(r, |p, hover, down| {
-            p.control(r, 10., controls::button_color(t, hover, down));
-            if let Some(icon) = icon {
-                icon(p, r.cx() - width / 2. + 9., r.cy(), text.color);
-            }
-            p.text(
-                Rect::new(r.x + gap, r.y, r.w - gap, r.h),
-                label,
-                text.center(),
+        let hit = self.button_hit(r);
+        let (hover, press) = self.control_motion(r, (hit.hover, hit.pressed && hit.hover));
+        let color = crate::mix(crate::mix(t.accent, t.hover, hover), t.pressed, press);
+        self.paint.control(r, 10., color);
+        if let Some(icon) = icon {
+            icon(
+                &mut self.paint,
+                r.cx() - width / 2. + 9.,
+                r.cy(),
+                text.color,
             );
-        })
+        }
+        self.paint.text(
+            Rect::new(r.x + gap, r.y, r.w - gap, r.h),
+            label,
+            text.center(),
+        );
+        hit.clicked
     }
 
     pub fn checkbox(&mut self, label: &str, value: &mut bool) -> bool {
@@ -106,33 +118,28 @@ impl Ui<'_> {
                 controls::CHECK_LABEL_OFFSET + 4.
             };
         let r = self.allocate(w, 28.);
-        let progress = self.animate(
-            u8::from(*value) as f32,
-            std::time::Duration::from_millis(140),
-        );
-        let changed = self.clickable(r, |p, hover, _| {
-            if switch {
-                let color = if hover && !*value {
-                    t.muted
-                } else if hover {
-                    t.hover
-                } else {
-                    crate::mix(t.border, t.accent, progress)
-                };
-                let cy = r.cy();
-                let x = r.right() - 42.;
-                p.text(Rect::new(r.x, r.y, r.w - 48., r.h), label, style);
-                p.rounded(Rect::new(x, cy - 12., 42., 24.), 12., color);
-                p.circle(x + 12. + 18. * progress, cy, 9., 0xffffff);
-            } else {
-                let text_rect = controls::checkbox(p, r, t, *value, hover, progress);
-                p.text(text_rect, label, style);
-            }
-        });
-        if changed {
+        let hit = self.button_hit(r);
+        if hit.clicked {
             *value = !*value;
         }
-        changed
+        let progress = self.animate_control(u8::from(*value) as f32, 140);
+        let p = &mut self.paint;
+        if switch {
+            let color = if hit.hover {
+                crate::mix(t.muted, t.hover, progress)
+            } else {
+                crate::mix(t.border, t.accent, progress)
+            };
+            let cy = r.cy();
+            let x = r.right() - 42.;
+            p.text(Rect::new(r.x, r.y, r.w - 48., r.h), label, style);
+            p.rounded(Rect::new(x, cy - 12., 42., 24.), 12., color);
+            p.circle(x + 12. + 18. * progress, cy, 9., 0xffffff);
+        } else {
+            let text_rect = controls::checkbox(p, r, t, *value, hit.hover, progress);
+            p.text(text_rect, label, style);
+        }
+        hit.clicked
     }
 
     pub fn segmented(&mut self, labels: &[&str], selected: &mut usize) -> bool {
@@ -145,7 +152,23 @@ impl Ui<'_> {
         let r = self.allocate(92. * labels.len() as f32, 42.);
         self.paint.control(r, 10., t.soft);
         let w = (r.w - 6.) / labels.len() as f32;
-        let pos = self.animate(*selected as f32, std::time::Duration::from_millis(160));
+        let segment = |i: usize| Rect::new(r.x + 3. + w * i as f32, r.y + 3., w, r.h - 6.);
+        let mut hovered = None;
+        let mut ring = None;
+        for i in 0..labels.len() {
+            let hit = self.input.register(segment(i), Kind::Button);
+            if hit.clicked {
+                *selected = i;
+                self.input.redraw = true;
+            }
+            if hit.hover {
+                hovered = Some(i);
+            }
+            if hit.ring {
+                ring = Some(i);
+            }
+        }
+        let pos = self.animate_control(*selected as f32, 160);
         self.paint.control(
             Rect::new(
                 r.x + 3. + w * pos.clamp(0., labels.len() as f32 - 1.),
@@ -157,17 +180,22 @@ impl Ui<'_> {
             t.surface,
         );
         for (i, label) in labels.iter().enumerate() {
-            let segment = Rect::new(r.x + 3. + w * i as f32, r.y + 3., w, r.h - 6.);
-            if self.clickable(segment, |p, hover, _| {
-                let style = if i == *selected {
-                    Text::new(15., t.accent).bold()
-                } else {
-                    Text::new(15., if hover { t.accent } else { t.muted })
-                };
-                p.text(segment, label, style.center());
-            }) {
-                *selected = i;
-            }
+            let style = if i == *selected {
+                Text::new(15., t.accent).bold()
+            } else {
+                Text::new(
+                    15.,
+                    if hovered == Some(i) {
+                        t.accent
+                    } else {
+                        t.muted
+                    },
+                )
+            };
+            self.paint.text(segment(i), label, style.center());
+        }
+        if let Some(i) = ring {
+            self.ring(segment(i));
         }
         old != *selected
     }
@@ -175,7 +203,8 @@ impl Ui<'_> {
     /// Arrow keys adjust by one percent of the range.
     pub fn slider(&mut self, value: &mut f32, range: RangeInclusive<f32>) -> bool {
         self.slider_with(value, range, |ui, rect, fraction, active| {
-            SliderTrack::new(rect).paint(&mut ui.paint, ui.theme, fraction, active);
+            let (emphasis, _) = ui.control_motion(rect, (active, false));
+            SliderTrack::new(rect).paint_emphasis(&mut ui.paint, ui.theme, fraction, emphasis);
         })
     }
 
