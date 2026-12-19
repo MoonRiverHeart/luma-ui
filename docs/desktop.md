@@ -2,7 +2,7 @@
 
 所有示例默认使用纸墨风格。按 **F6** 切换 Paper / Classic，或在 `gallery` 顶部点击当前风格名称。深浅色开关保持独立。
 
-桌面包还提供 `counter` 计数器、`activity` 时间线与配色、`workbench` 场景工作台和 `agent-harness`。Luma Agent 默认在当前目录使用本地工具，切换到外部执行器前请查看[数据范围与设置](https://github.com/MoonRiverHeart/luma-ui/blob/v0.2.0/harness/README.md)。
+桌面包还提供 `counter` 计数器、`activity` 时间线与配色、`workbench` 场景工作台和 `agent-harness`。Luma Agent 默认在当前目录使用本地工具，切换到外部执行器前请查看[数据范围与设置](https://github.com/MoonRiverHeart/luma-ui/blob/v0.3.0/harness/README.md)。
 
 解压后运行 `rgba` 预览颜色，运行 `gallery` 查看控件和实时风景，运行 `player` 体验音乐播放器。Windows 下文件名带有 `.exe`。
 

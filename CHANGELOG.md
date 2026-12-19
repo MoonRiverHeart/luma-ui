@@ -1,3 +1,20 @@
+# Luma UI v0.3.0
+
+2026-12-19
+
+### Atlas 百万星表与高分辨率渲染
+
+- 桌面包新增 `atlas`。点击「逐项压测」可回放 24 项控件操作，查看平均和最低 FPS、P95、P99、最慢帧及超时帧数。命令行运行 `atlas --window-bench --check` 检查 5 毫秒的逐帧预算。
+- 新增 `RetainedFrame`、`WindowApp::incremental` 和 `MobileSurface::set_incremental`。可按需启用增量绘制，复用未变化的像素。桌面窗口合并零散的更新区域，减少高分屏下的像素转换和传输。
+- 优化文字、圆角和图片缩放缓存。Atlas 的压测与浏览共享只读星表，编辑状态互相独立。窗口缩小后会回收过大的帧缓冲区。
+- 本地 Linux Xvfb 测试中，1080p 窗口的 2,880 帧均在 5 毫秒内提交。4K 窗口平均提交 212 FPS，仍有 646 帧超时。实际表现取决于硬件、系统与缩放设置。[实测数据和复测方法](https://github.com/MoonRiverHeart/luma-ui/blob/v0.3.0/docs/atlas.md)
+
+### 下载与安装
+
+桌面包提供 Linux x86_64、Windows x86_64 和 macOS arm64 版本。解压后可运行 `atlas`、`gallery`、`rgba`、`player`、`agent-harness`、`workbench`、`activity` 和 `counter`，Windows 文件带有 .exe。
+
+Android APK 使用临时测试签名。iOS 提供模拟器应用、未签名真机 IPA 和开发包。OpenHarmony HAP 未签名，华为手机请用鸿蒙工程包在 DevEco Studio 中配置签名。[移动端说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.3.0/mobile/README.md)
+
 # Luma UI v0.2.0
 
 2026-12-19
