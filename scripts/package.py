@@ -40,7 +40,7 @@ out = Path("target/artifacts")
 out.mkdir(parents=True, exist_ok=True)
 name = f"luma-ui-{version}"
 desktops = ["linux-x86_64", "windows-x86_64", "macos-arm64"]
-examples = ["counter", "activity", "workbench"]
+examples = ["counter", "activity", "workbench", "atlas"]
 programs = ["gallery", "player", "rgba", "agent-harness", *examples]
 abis = ["arm64-v8a", "x86_64"]
 

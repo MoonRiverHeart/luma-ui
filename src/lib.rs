@@ -34,11 +34,11 @@ pub mod workspace;
 
 pub use color::parse_hex;
 #[cfg(feature = "desktop")]
-pub use desktop::Window;
+pub use desktop::{FrameTiming, Window, WindowApp};
 pub use input::{Event, Key, TextDrag, TouchPhase};
 pub use list::{FoldHeader, StickyList, StickyWindow};
 pub use mobile::MobileSurface;
-pub use paint::{Color, Painter, Rect, Text};
+pub use paint::{Color, Painter, Rect, RetainedFrame, Text};
 pub use scrollbar::{ScrollTrack, Scrollbars};
 pub use timeline::{HoverDelay, TimelineItem, TimelineResponse};
 pub use tiny_skia::Pixmap;
@@ -124,8 +124,16 @@ fn resize_buffer(buffer: &mut Option<Pixmap>, w: u32, h: u32) -> Option<&mut Pix
             return None;
         }
         let mut bytes = buffer.take().map(Pixmap::take).unwrap_or_default();
-        bytes.try_reserve(len.saturating_sub(bytes.len())).ok()?;
+        // Leave a small growth margin for live resize, but don't double a
+        // 4K allocation on a one-pixel increase or retain it after restore.
+        let cap = (len + (len / 8).min(4 * 1024 * 1024)).min(512 * 1024 * 1024);
+        if bytes.capacity() < len {
+            bytes.try_reserve_exact(cap - bytes.len()).ok()?;
+        }
         bytes.resize(len, 0);
+        if bytes.capacity() > len.saturating_mul(2).max(len + 4 * 1024 * 1024) {
+            bytes.shrink_to(cap);
+        }
         *buffer = Pixmap::from_vec(bytes, size);
     }
     buffer.as_mut()
@@ -133,15 +141,36 @@ fn resize_buffer(buffer: &mut Option<Pixmap>, w: u32, h: u32) -> Option<&mut Pix
 
 /// Retains interaction state, transitions and glyphs across frames. Reuse with a pixmap
 /// for tests, snapshots or an alternative window backend.
-#[derive(Default)]
 pub struct Context {
+    owner: std::sync::Arc<()>,
     style: Style,
     fonts: Fonts,
+    layouts: TextCache,
+    corners: paint::Corners,
+    discs: paint::Discs,
     input: Input,
     motion: Motion,
 }
 
+impl Default for Context {
+    fn default() -> Self {
+        Self::new(Fonts::default())
+    }
+}
+
 impl Context {
+    fn new(fonts: Fonts) -> Self {
+        Self {
+            fonts,
+            owner: Default::default(),
+            layouts: TextCache::new(384),
+            corners: Default::default(),
+            discs: Default::default(),
+            style: Style::default(),
+            input: Input::default(),
+            motion: Motion::default(),
+        }
+    }
     pub fn style(&self) -> Style {
         self.style
     }
@@ -155,12 +184,15 @@ impl Context {
 
     /// Use an application-provided font instead of scanning the system.
     pub fn with_font(data: Vec<u8>) -> Option<Self> {
-        Some(Self {
-            style: Style::default(),
-            fonts: Fonts::from_bytes(data)?,
-            input: Input::default(),
-            motion: Motion::default(),
-        })
+        Some(Self::new(Fonts::from_bytes(data)?))
+    }
+
+    /// Target cadence during transitions and live desktop resizing. This
+    /// doesn't start an idle render loop or override the compositor.
+    /// Pass None to restore the default 16 ms cadence.
+    pub fn set_frame_interval(&mut self, interval: Option<Duration>) {
+        self.motion.interval =
+            interval.map(|d| d.clamp(Duration::from_millis(1), Duration::from_secs(1)));
     }
 
     /// Next timer requested by the view, for custom event loops.
@@ -176,6 +208,16 @@ impl Context {
     /// Paints one frame. A true result requests a follow-up frame for changes
     /// that can affect earlier widgets, e.g. a button resetting a slider.
     pub fn render(&mut self, target: &mut Pixmap, scale: f32, view: impl FnOnce(&mut Ui)) -> bool {
+        self.render_scene(target, scale, None, view)
+    }
+
+    fn render_scene(
+        &mut self,
+        target: &mut Pixmap,
+        scale: f32,
+        scene: Option<&mut paint::Scene>,
+        view: impl FnOnce(&mut Ui),
+    ) -> bool {
         assert!(scale.is_finite() && scale > 0.0);
         let area = Rect::new(
             0.,
@@ -184,7 +226,7 @@ impl Context {
             target.height() as f32 / scale,
         );
         let layout = self.motion.begin(area, std::time::Instant::now());
-        self.paint_frame(target, scale, layout, view)
+        self.paint_frame(target, scale, layout, scene, view)
     }
 
     fn paint_frame(
@@ -192,8 +234,12 @@ impl Context {
         target: &mut Pixmap,
         scale: f32,
         (content, wake): (Rect, Option<Duration>),
+        mut scene: Option<&mut paint::Scene>,
         view: impl FnOnce(&mut Ui),
     ) -> bool {
+        if let Some(rec) = &mut scene {
+            rec.begin(&self.owner);
+        }
         let theme = self.style.light;
         self.input.begin();
         self.input.delay = wake;
@@ -203,6 +249,11 @@ impl Context {
                 target,
                 scale,
                 fonts: &mut self.fonts,
+                layouts: &mut self.layouts,
+                corners: &mut self.corners,
+                discs: &mut self.discs,
+                clear: Some(theme.background),
+                scene,
                 resizing: wake.is_some(),
                 bounds: self.motion.bounds,
             },
@@ -215,12 +266,12 @@ impl Context {
             horizontal: false,
             gap: 12.,
         };
-        ui.clear(theme.background);
         view(&mut ui);
         // Register last so rows beneath a thumb cannot receive the click.
         let mut bars = std::mem::take(&mut ui.input.bars);
         bars.paint(&mut ui);
         ui.input.bars = bars;
+        ui.paint.finish();
         self.motion.end();
         self.input.end()
     }
@@ -251,7 +302,10 @@ impl Ui<'_> {
     }
 
     pub fn clear(&mut self, color: Color) {
-        self.paint.target.fill(paint::rgb(color));
+        if let Some(scene) = &mut self.paint.scene {
+            scene.discard();
+        }
+        self.paint.clear = Some(color);
     }
 
     pub fn bounds(&self) -> Rect {
@@ -270,7 +324,7 @@ impl Ui<'_> {
         }
         let (value, active) = self.motion.value(target, duration);
         if active {
-            self.request_redraw_after(motion::FRAME);
+            self.request_redraw_after(self.motion.interval());
         }
         value
     }
@@ -369,5 +423,21 @@ impl Ui<'_> {
         } else {
             self.take(height)
         }
+    }
+}
+
+#[cfg(test)]
+mod buffer_tests {
+    use super::*;
+    #[test]
+    fn restoring_a_large_window_releases_excess_capacity() {
+        let mut buffer = None;
+        resize_buffer(&mut buffer, 2048, 1536).unwrap();
+        let initial = buffer.as_ref().unwrap().data().as_ptr();
+        resize_buffer(&mut buffer, 2049, 1536).unwrap();
+        assert_eq!(initial, buffer.as_ref().unwrap().data().as_ptr());
+        resize_buffer(&mut buffer, 640, 480).unwrap();
+        let data = buffer.unwrap().take();
+        assert!(data.capacity() <= data.len() + 4 * 1024 * 1024);
     }
 }

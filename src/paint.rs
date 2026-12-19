@@ -1,7 +1,14 @@
+mod retained;
+mod spans;
 use crate::text::Fonts;
 use crate::typography::{
     self, Align, FontMetrics, GlyphMetrics, LayoutOptions, LineMetrics, TextLayout,
 };
+use retained::Op;
+pub(crate) use retained::Patch;
+pub use retained::RetainedFrame;
+pub(crate) use retained::Scene;
+pub(crate) use spans::{Corners, Discs};
 use tiny_skia::{FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
 /// Opaque sRGB, written as 0xRRGGBB.
@@ -80,7 +87,7 @@ impl Rect {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Text {
     pub size: f32,
     pub color: Color,
@@ -173,12 +180,24 @@ pub struct Painter<'a> {
     pub(crate) style: crate::Style,
     pub(crate) target: &'a mut Pixmap,
     pub(crate) fonts: &'a mut Fonts,
+    pub(crate) clear: Option<Color>,
+    pub(crate) scene: Option<&'a mut Scene>,
+    pub(crate) discs: &'a mut Discs,
+    pub(crate) corners: &'a mut Corners,
+    pub(crate) layouts: &'a mut crate::TextCache,
     pub(crate) scale: f32,
     pub(crate) resizing: bool,
     pub(crate) bounds: Rect,
 }
 
 impl Painter<'_> {
+    // dark_mode or a custom background can replace the default clear.
+    pub(crate) fn flush_clear(&mut self) {
+        if let Some(c) = self.clear.take() {
+            self.target.fill(rgb(c));
+        }
+    }
+
     pub fn style(&self) -> crate::Style {
         self.style
     }
@@ -187,9 +206,28 @@ impl Painter<'_> {
         self.rounded(r, self.style.radius(r, classic_radius), c)
     }
     pub fn panel(&mut self, r: Rect, t: crate::Theme) {
-        let radius = self.style.panel_radius.unwrap_or(18.);
-        self.rounded(r, radius, t.border);
-        self.rounded(r.inset(1.), (radius - 1.).max(0.), t.surface);
+        self.framed(
+            r,
+            self.style.panel_radius.unwrap_or(18.),
+            t.border,
+            t.surface,
+        );
+    }
+
+    pub fn framed(&mut self, r: Rect, radius: f32, edge: Color, face: Color) {
+        if let Some(scene) = &mut self.scene {
+            scene.ops.push(Op::Panel(r, radius, edge, face));
+            return;
+        }
+        self.flush_clear();
+        // The opaque inner fill covers the entire middle of a panel.
+        if !self
+            .corners
+            .fill(self.target, r, self.scale, radius, edge, true)
+        {
+            self.rounded(r, radius, edge);
+        }
+        self.rounded(r.inset(1.), (radius - 1.).max(0.), face);
     }
 
     pub fn scale(&self) -> f32 {
@@ -205,6 +243,13 @@ impl Painter<'_> {
     }
 
     pub fn path(&mut self, path: &Path, color: Color) {
+        if let Some(scene) = &mut self.scene {
+            scene
+                .ops
+                .push(Op::Path(Box::new(path.clone()), None, color));
+            return;
+        }
+        self.flush_clear();
         self.target.fill_path(
             path,
             &solid(color),
@@ -215,18 +260,75 @@ impl Painter<'_> {
     }
 
     pub fn rounded(&mut self, r: Rect, radius: f32, color: Color) {
+        if let Some(scene) = &mut self.scene {
+            if self.clear == Some(color)
+                && radius == 0.
+                && r.w * r.h >= 16384.
+                && [r.x, r.y, r.right(), r.bottom()]
+                    .iter()
+                    .all(|n| (n * self.scale).fract() == 0.)
+                && scene.untouched(r, self.scale)
+            {
+                return;
+            }
+            scene.ops.push(Op::Fill(r, radius, color));
+            return;
+        }
+        self.flush_clear();
+        if self
+            .corners
+            .fill(self.target, r, self.scale, radius, color, false)
+        {
+            return;
+        }
+        // tiny-skia's AA rectangle blitter requires a non-empty interior.
+        // Keep hairlines and clipped geometry on the general path.
+        let s = self.scale;
+        if radius <= 0.
+            && r.x >= 0.
+            && r.y >= 0.
+            && r.w * s >= 2.
+            && r.h * s >= 2.
+            && r.right() * s <= self.target.width() as f32
+            && r.bottom() * s <= self.target.height() as f32
+            && let Some(physical) =
+                tiny_skia::Rect::from_ltrb(r.x * s, r.y * s, r.right() * s, r.bottom() * s)
+        {
+            self.target
+                .fill_rect(physical, &solid(color), Transform::identity(), None);
+            return;
+        }
         if let Some(path) = r.rounded_path(radius) {
             self.path(&path, color);
         }
     }
 
     pub fn circle(&mut self, x: f32, y: f32, radius: f32, color: Color) {
+        if let Some(scene) = &mut self.scene {
+            scene.ops.push(Op::Disc(x, y, radius, color));
+            return;
+        }
+        self.flush_clear();
+        let s = self.scale;
+        if self
+            .discs
+            .fill(self.target, x * s, y * s, radius * s, color)
+        {
+            return;
+        }
         if let Some(path) = PathBuilder::from_circle(x, y, radius) {
             self.path(&path, color);
         }
     }
 
     pub fn stroke(&mut self, path: &Path, width: f32, color: Color) {
+        if let Some(scene) = &mut self.scene {
+            scene
+                .ops
+                .push(Op::Path(Box::new(path.clone()), Some(width), color));
+            return;
+        }
+        self.flush_clear();
         let stroke = Stroke {
             width,
             line_cap: LineCap::Round,
@@ -263,6 +365,7 @@ impl Painter<'_> {
     }
 
     pub(crate) fn image_region(&mut self, area: Rect, pixels: &Pixmap, uv: Rect) {
+        self.immediate();
         let s = self.scale;
         let (w, h) = ((area.w * s).round(), (area.h * s).round());
         if w <= 0. || h <= 0. {
@@ -274,10 +377,39 @@ impl Painter<'_> {
         {
             return self.image(area.x, area.y, pixels);
         }
+        Self::resample(self.target, area, s, pixels, uv, None);
+    }
+
+    pub(crate) fn resample(
+        target: &mut Pixmap,
+        area: Rect,
+        s: f32,
+        pixels: &Pixmap,
+        uv: Rect,
+        opaque_patch: Option<Patch>,
+    ) {
+        let (w, h) = ((area.w * s).round(), (area.h * s).round());
         let (x, y) = ((area.x * s).round() as i64, (area.y * s).round() as i64);
-        let stride = self.target.width() as i64;
-        let cols = x.max(0)..x.saturating_add(w as i64).min(stride);
-        let rows = y.max(0)..y.saturating_add(h as i64).min(self.target.height() as i64);
+        let stride = target.width() as i64;
+        // Cached viewports composite the original over opaque black, even
+        // at fractional edges. Other callers blend over the current target.
+        let put = |pixel: &mut [u8; 4], value: u64| {
+            let mut rgba = ((value | (value >> 24)) as u32).to_le_bytes();
+            if opaque_patch.is_some() {
+                rgba[3] = 255;
+                *pixel = rgba;
+            } else {
+                blend(rgba, pixel);
+            }
+        };
+        let clip = opaque_patch.unwrap_or(Patch {
+            x: 0,
+            y: 0,
+            w: stride as usize,
+            h: target.height() as usize,
+        });
+        let cols = x.max(clip.x as i64)..x.saturating_add(w as i64).min((clip.x + clip.w) as i64);
+        let rows = y.max(clip.y as i64)..y.saturating_add(h as i64).min((clip.y + clip.h) as i64);
         if cols.is_empty() || rows.is_empty() {
             return;
         }
@@ -297,7 +429,36 @@ impl Painter<'_> {
         let offset = cols.start as usize;
         let xs: Vec<_> = cols.map(|i| sample(i - x, w, sw, uv.x, uv.w)).collect();
         let src = pixels.data().as_chunks::<4>().0;
-        let dst = self.target.data_mut().as_chunks_mut::<4>().0;
+        let dst = target.data_mut().as_chunks_mut::<4>().0;
+        // Upscaling reuses adjacent source scanlines. Keep two horizontally
+        // filtered rows instead of resampling the same pair for every output row.
+        if h > pixels.height() as f32 {
+            let mut filtered = [vec![0u64; xs.len()], vec![0u64; xs.len()]];
+            let mut indices = [usize::MAX; 2];
+            for row in rows {
+                let (a, b, t) = sample(row - y, h, pixels.height() as usize, uv.y, uv.h);
+                for index in [a, b] {
+                    let slot = index % 2;
+                    if indices[slot] != index {
+                        let source = &src[index * sw..(index + 1) * sw];
+                        for (value, &(i, j, u)) in filtered[slot].iter_mut().zip(&xs) {
+                            *value = lerp(expand(source[i]), expand(source[j]), u);
+                        }
+                        indices[slot] = index;
+                    }
+                }
+                let start = row as usize * stride as usize + offset;
+                for ((pixel, &top), &bot) in dst[start..start + xs.len()]
+                    .iter_mut()
+                    .zip(&filtered[a % 2])
+                    .zip(&filtered[b % 2])
+                {
+                    let rgba = lerp(top, bot, t);
+                    put(pixel, rgba);
+                }
+            }
+            return;
+        }
         for row in rows {
             let (a, b, t) = sample(row - y, h, pixels.height() as usize, uv.y, uv.h);
             let upper = &src[a * sw..(a + 1) * sw];
@@ -307,13 +468,14 @@ impl Painter<'_> {
                 let top = lerp(expand(upper[i]), expand(upper[j]), u);
                 let bot = lerp(expand(lower[i]), expand(lower[j]), u);
                 let rgba = lerp(top, bot, t);
-                blend(((rgba | (rgba >> 24)) as u32).to_le_bytes(), pixel);
+                put(pixel, rgba);
             }
         }
     }
 
     /// Fill a surface from an opaque image. Reuses the same gradient during resize.
     pub fn background(&mut self, pixels: &Pixmap) {
+        self.immediate();
         if self.target.width() == pixels.width() && self.target.height() == pixels.height() {
             self.target.data_mut().copy_from_slice(pixels.data());
             return;
@@ -332,6 +494,11 @@ impl Painter<'_> {
 
     /// Blit a cached, physical-resolution layer.
     pub fn image(&mut self, x: f32, y: f32, pixels: &Pixmap) {
+        self.blit(x, y, pixels, false);
+    }
+
+    pub(crate) fn blit(&mut self, x: f32, y: f32, pixels: &Pixmap, opaque: bool) {
+        self.immediate();
         // Native-size images need no sampling. Copy opaque pixels directly
         // and blend only translucent edges, using premultiplied RGBA.
         let (x, y) = (
@@ -350,6 +517,10 @@ impl Painter<'_> {
             let dst = (row * w + left) as usize * 4;
             let source = &pixels.data()[src..src + width * 4];
             let target = &mut self.target.data_mut()[dst..dst + width * 4];
+            if opaque {
+                target.copy_from_slice(source);
+                continue;
+            }
             for (src, dst) in source
                 .as_chunks::<4>()
                 .0
@@ -401,14 +572,39 @@ impl Painter<'_> {
             vertical: Align::Center,
             ..Default::default()
         };
-        let layout = TextLayout::new(text, &mut self.metrics(style), options);
+        let face = usize::from(style.bold) + 2 * usize::from(style.serif);
+        let mut metrics = BitmapMetrics {
+            fonts: self.fonts,
+            px: style.size * s,
+            bold: style.bold,
+            serif: style.serif,
+        };
+        let layout = self
+            .layouts
+            .layout(face, metrics.px, text, options, &mut metrics);
+        if let Some(scene) = &mut self.scene {
+            scene
+                .ops
+                .push(Op::Label(clip, retained::Label(layout), style));
+        } else {
+            self.draw_layout(clip, style, &layout);
+        }
+    }
+    fn draw_layout(&mut self, clip: Rect, style: Text, layout: &TextLayout) {
+        self.flush_clear();
+        let s = self.scale;
         let stride = self.target.width() as i32;
         let end_x = ((clip.right() * s).round() as i32).min(stride);
         let end_y = ((clip.bottom() * s).round() as i32).min(self.target.height() as i32);
         let start_x = ((clip.x * s).round() as i32).max(0);
         let start_y = ((clip.y * s).round() as i32).max(0);
+        if start_x >= end_x || start_y >= end_y {
+            return;
+        }
         let pixels = self.target.data_mut();
         let [_, r, g, b] = style.color.to_be_bytes();
+        let ink = [r, g, b, 255];
+        let lanes = expand(ink);
         for positioned in &layout.glyphs {
             let x = positioned.x.round() as i32;
             let y = positioned.y.round() as i32;
@@ -423,15 +619,24 @@ impl Painter<'_> {
                 style.bold,
                 style.serif,
             );
+            let left = x.max(start_x);
+            let len = ((x + width).min(end_x) - left) as usize;
             for py in y.max(start_y)..(y + height).min(end_y) {
-                for px in x.max(start_x)..(x + width).min(end_x) {
-                    let a = glyph.mask[((py - y) * width + px - x) as usize] as u16;
-                    if a == 0 {
-                        continue;
-                    }
-                    let i = (py as usize * stride as usize + px as usize) * 4;
-                    for (dst, src) in pixels[i..i + 3].iter_mut().zip([r, g, b]) {
-                        *dst = ((src as u16 * a + *dst as u16 * (255 - a) + 127) / 255) as u8;
+                let mask = ((py - y) * width + (left - x)) as usize;
+                let dst = (py as usize * stride as usize + left as usize) * 4;
+                let row = pixels[dst..dst + len * 4].as_chunks_mut::<4>().0;
+                for (pixel, &a) in row.iter_mut().zip(&glyph.mask[mask..mask + len]) {
+                    match a {
+                        0 => {}
+                        255 => *pixel = ink,
+                        a => {
+                            // Exact rounded division by 255 in four 16-bit lanes.
+                            let a = u64::from(a);
+                            let sum = lanes * a + expand(*pixel) * (255 - a) + 0x0080008000800080;
+                            let bias = (sum >> 8) & 0x00ff00ff00ff00ff;
+                            let v = ((sum + bias) >> 8) & 0x00ff00ff00ff00ff;
+                            *pixel = ((v | (v >> 24)) as u32).to_le_bytes();
+                        }
                     }
                 }
             }

@@ -81,6 +81,7 @@ impl Magnifier {
 
     /// Draw the grid, outlined centre pixel and readout in logical coordinates.
     pub fn paint(&self, p: &mut Painter, [x, y]: [f32; 2]) {
+        let [x, y] = [x, y].map(|n| (n * p.scale()).round() / p.scale());
         let rect = |dx, dy, w, h| Rect::new(x + dx, y + dy, w, h);
         let color = self.color();
         let [r, g, b, a] = color.packed().to_be_bytes();
@@ -120,6 +121,17 @@ impl Ui<'_> {
     /// return the colour only when the pointer is released inside the image.
     pub fn image_eyedropper(&mut self, area: Rect, image: &Pixmap) -> Option<Rgba> {
         let response = self.image_viewport(area, image, crate::viewport::ScaleMode::Fit);
+        self.magnify_image(response, image, false)
+    }
+
+    /// Overlay a magnifier on an existing image viewport. Always sample the
+    /// original image. With live=true, also return colours during a drag.
+    pub fn magnify_image(
+        &mut self,
+        response: crate::viewport::ViewportResponse,
+        image: &Pixmap,
+        live: bool,
+    ) -> Option<Rgba> {
         if let Some(uv) = response.released {
             return Magnifier::at_uv(image, uv).map(|lens| lens.color());
         }
@@ -135,6 +147,9 @@ impl Ui<'_> {
                 .circle(point[0], point[1], 3.5, lens.color().rgb());
             let pos = Magnifier::position(self.content_bounds(), point, 1.);
             lens.paint(&mut self.paint, pos);
+            if live && response.pressed {
+                return Some(lens.color());
+            }
         }
         None
     }

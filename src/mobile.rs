@@ -6,6 +6,7 @@ use std::time::Duration;
 pub struct MobileSurface {
     context: Context,
     pixels: Option<Pixmap>,
+    scene: Option<Box<crate::paint::Scene>>,
     insets: [u32; 4],
     scale: f32,
     wake: Option<Duration>,
@@ -16,9 +17,19 @@ impl MobileSurface {
         Self {
             context,
             pixels: None,
+            scene: None,
             insets: [0; 4],
             scale: 1.,
             wake: None,
+        }
+    }
+
+    /// Reuse unchanged pixels. The view still runs on each render, including
+    /// hit testing and touch handling. Suspended surfaces discard the history.
+    pub fn set_incremental(&mut self, enabled: bool) {
+        if self.scene.is_some() != enabled {
+            self.scene = enabled.then(Default::default);
+            self.wake = Some(Duration::ZERO);
         }
     }
 
@@ -65,6 +76,9 @@ impl MobileSurface {
         self.context.input = Default::default();
         self.context.motion = Default::default();
         self.pixels = None;
+        if let Some(scene) = &mut self.scene {
+            **scene = Default::default();
+        }
         self.wake = None;
     }
 
@@ -110,11 +124,13 @@ impl MobileSurface {
             width.saturating_sub(left).saturating_sub(right) as f32 / scale,
             height.saturating_sub(top).saturating_sub(bottom) as f32 / scale,
         );
-        self.wake = if self.context.render(pixels, scale, |ui| {
-            ui.content = safe;
-            ui.area = safe.inset(20.);
-            view(ui);
-        }) {
+        self.wake = if self
+            .context
+            .render_scene(pixels, scale, self.scene.as_deref_mut(), |ui| {
+                ui.content = safe;
+                ui.area = safe.inset(20.);
+                view(ui);
+            }) {
             Some(Duration::ZERO)
         } else {
             self.context.redraw_after()

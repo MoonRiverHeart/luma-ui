@@ -113,7 +113,111 @@ pub struct ViewportResponse {
     pub scroll: f32,
 }
 
+/// An immutable source with one cached viewport raster. Replace the wrapper
+/// when the image changes. This keeps repeated zoom-lens drags inexpensive.
+pub struct CachedImage {
+    pixels: std::sync::Arc<Pixmap>,
+    raster: Option<(Rect, Pixmap)>,
+}
+
+impl CachedImage {
+    pub fn new(pixels: Pixmap) -> Self {
+        Self {
+            pixels: std::sync::Arc::new(pixels),
+            raster: None,
+        }
+    }
+
+    pub fn pixels(&self) -> &Pixmap {
+        &self.pixels
+    }
+
+    fn paint(&mut self, p: &mut Painter, v: Viewport) {
+        let [w, h] = v.extent;
+        if p.scene.is_some() {
+            // The retained surface already stores the scaled result. Restore
+            // just the pixels under a moving overlay from the immutable source.
+            self.raster = None;
+            p.rounded(v.area, 0., 0);
+            p.record_image(v.image, v.uv, &self.pixels);
+            return;
+        }
+        // Bound the extra raster to 16 MiB. Avoid rebuilding it on every resize.
+        if p.is_resizing() || u64::from(w) * u64::from(h) > 4 * 1024 * 1024 {
+            p.rounded(v.area, 0., 0);
+            p.image_region(v.image, &self.pixels, v.uv);
+            return;
+        }
+        if self
+            .raster
+            .as_ref()
+            .is_none_or(|(uv, raster)| *uv != v.uv || raster.width() != w || raster.height() != h)
+        {
+            let Some(mut scaled) = Pixmap::new(w, h) else {
+                return;
+            };
+            // The image viewport always composites over opaque black.
+            scaled.fill(tiny_skia::Color::BLACK);
+            Painter::resample(
+                &mut scaled,
+                Rect::new(0., 0., w as f32, h as f32),
+                1.,
+                &self.pixels,
+                v.uv,
+                None,
+            );
+            self.raster = Some((v.uv, scaled));
+        }
+        // The cached pixels are opaque, so only clear the letterbox bars.
+        let a = v.area;
+        let i = v.image;
+        let s = p.scale();
+        if [
+            a.x,
+            a.y,
+            a.right(),
+            a.bottom(),
+            i.x,
+            i.y,
+            i.right(),
+            i.bottom(),
+        ]
+        .iter()
+        .all(|n| (n * s).fract() == 0.)
+        {
+            for bar in [
+                Rect::new(a.x, a.y, a.w, i.y - a.y),
+                Rect::new(a.x, i.bottom(), a.w, a.bottom() - i.bottom()),
+                Rect::new(a.x, i.y, i.x - a.x, i.h),
+                Rect::new(i.right(), i.y, a.right() - i.right(), i.h),
+            ] {
+                if bar.w > 0. && bar.h > 0. {
+                    p.rounded(bar, 0., 0);
+                }
+            }
+        } else {
+            p.rounded(a, 0., 0);
+        }
+        p.blit(v.image.x, v.image.y, &self.raster.as_ref().unwrap().1, true);
+    }
+}
+
 impl Ui<'_> {
+    /// As [Self::image_viewport], retaining one resampled static image.
+    pub fn cached_image_viewport(
+        &mut self,
+        area: Rect,
+        image: &mut CachedImage,
+        mode: ScaleMode,
+    ) -> ViewportResponse {
+        let response =
+            self.viewport_input(area, [image.pixels.width(), image.pixels.height()], mode);
+        if !response.view.extent.contains(&0) {
+            image.paint(&mut self.paint, response.view);
+        }
+        response
+    }
+
     /// 在居中的可见范围内用应用自己的绘制代码呈现内容。
     pub fn viewport(
         &mut self,
@@ -121,6 +225,32 @@ impl Ui<'_> {
         source: [u32; 2],
         mode: ScaleMode,
         draw: impl FnOnce(&mut Painter<'_>, Viewport),
+    ) -> ViewportResponse {
+        self.viewport_with_background(area, source, mode, 0, draw)
+    }
+
+    /// Set the canvas colour directly to avoid painting the same background twice.
+    pub fn viewport_with_background(
+        &mut self,
+        area: Rect,
+        source: [u32; 2],
+        mode: ScaleMode,
+        background: crate::Color,
+        draw: impl FnOnce(&mut Painter<'_>, Viewport),
+    ) -> ViewportResponse {
+        let response = self.viewport_input(area, source, mode);
+        if !response.view.extent.contains(&0) {
+            self.paint.rounded(area, 0., background);
+            draw(&mut self.paint, response.view);
+        }
+        response
+    }
+
+    fn viewport_input(
+        &mut self,
+        area: Rect,
+        source: [u32; 2],
+        mode: ScaleMode,
     ) -> ViewportResponse {
         let view = Viewport::new(area, source, mode, self.paint.scale());
         let hit = self.input.register(view.image, Kind::Viewport);
@@ -132,10 +262,6 @@ impl Ui<'_> {
                 Drag::Cancel => released = None,
                 _ => {}
             }
-        }
-        if !view.extent.contains(&0) {
-            self.paint.rounded(area, 0., 0);
-            draw(&mut self.paint, view);
         }
         ViewportResponse {
             view,

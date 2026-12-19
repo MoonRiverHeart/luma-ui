@@ -86,3 +86,7 @@ required-features = ["desktop", "rich-text"]
 [[example]]
 name = "workbench"
 required-features = ["desktop"]
+
+[[example]]
+name = "atlas"
+required-features = ["desktop"]

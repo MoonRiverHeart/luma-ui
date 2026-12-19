@@ -12,6 +12,11 @@ pub trait ControlPainter {
     fn control(&mut self, rect: Rect, fallback: f32, color: Color) {
         self.rounded(rect, self.style().radius(rect, fallback), color);
     }
+    /// Draw an opaque face inside a one-unit border.
+    fn framed(&mut self, rect: Rect, radius: f32, edge: Color, face: Color) {
+        self.rounded(rect, radius, edge);
+        self.rounded(rect.inset(1.), (radius - 1.).max(0.), face);
+    }
     fn rounded(&mut self, rect: Rect, radius: f32, color: Color);
     fn line(&mut self, points: &[(f32, f32)], width: f32, color: Color);
     fn circle(&mut self, x: f32, y: f32, radius: f32, color: Color) {
@@ -26,6 +31,9 @@ pub trait ControlPainter {
 impl ControlPainter for Painter<'_> {
     fn style(&self) -> crate::Style {
         Painter::style(self)
+    }
+    fn framed(&mut self, rect: Rect, radius: f32, edge: Color, face: Color) {
+        Painter::framed(self, rect, radius, edge, face)
     }
     fn rounded(&mut self, rect: Rect, radius: f32, color: Color) {
         Painter::rounded(self, rect, radius, color);

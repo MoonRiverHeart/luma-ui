@@ -27,6 +27,7 @@ impl Tween {
 #[derive(Default)]
 pub(crate) struct Motion {
     now: Option<Instant>,
+    pub interval: Option<Duration>,
     pub bounds: Rect,
     zoom: Option<(Instant, f32, f32)>,
     settle: Option<Instant>,
@@ -37,6 +38,10 @@ pub(crate) struct Motion {
 }
 
 impl Motion {
+    pub fn interval(&self) -> Duration {
+        self.interval.unwrap_or(FRAME)
+    }
+
     pub fn begin(&mut self, bounds: Rect, now: Instant) -> (Rect, Option<Duration>) {
         self.now = Some(now);
         self.controls
@@ -58,7 +63,7 @@ impl Motion {
                 let (x, y) = (dw * k, dh * k);
                 return (
                     Rect::new(-x / 2., -y / 2., bounds.w + x, bounds.h + y),
-                    Some(FRAME),
+                    Some(self.interval()),
                 );
             }
             self.zoom = None;
@@ -144,7 +149,7 @@ impl Ui<'_> {
             controls.remove(&key);
         }
         if value != goal {
-            self.request_redraw_after(FRAME);
+            self.request_redraw_after(self.motion.interval());
         }
         (value[0], value[1])
     }

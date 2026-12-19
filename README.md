@@ -6,7 +6,7 @@
 
 ![Luma UI 浅色预览](docs/preview.png)
 
-[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
+[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [百万星表压测](docs/atlas.md) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
 
 **按 F6 切换 Paper / Classic** · [风格接口与自定义示例](#切换风格) · [下载最新版](https://github.com/MoonRiverHeart/luma-ui/releases/latest)
 
@@ -21,6 +21,18 @@ cargo run --locked --release --features agent-harness --bin agent-harness
 先点「项目概览」再点「运行」，无需密钥即可查看当前工作区。也可以选用已登录的 Codex CLI，或勾选 OpenAI、Gemini 和 DeepSeek 组成团队。在「模型配置」为各个模型设置身份和工作要求。组长按身份拆分任务，成员交接成果、互相审查并修订，最后由组长验收。勾选「先看分工」可以在成员执行前检查计划。点击「团队看板」查看分工、审查意见与成果。
 
 「任务模式」每次独立执行。「长对话」按会话保存 Markdown 上下文和本地记录。打开「上下文文档」可以添加固定要点、修改自动摘要，重启后从「最近会话」继续。[模型配置、数据范围与操作说明](harness/README.md)
+
+## 百万星表与 200 FPS 压测
+
+[Atlas](docs/atlas.md) 在内存中加载 100 万条模拟恒星记录，支持星表、图集、树形目录、拖动取色和属性编辑。点击「逐项压测」回放 24 项交互，查看各项的平均与最低 FPS、P95、P99、最慢帧和超过 5 毫秒的帧数。
+
+```sh
+cargo run --locked --release --example atlas
+cargo run --locked --release --example atlas -- --bench --check > render.csv
+cargo run --locked --release --example atlas -- --window-bench --check > window.csv
+```
+
+`--bench` 计时至 CPU 绘制完成，`--window-bench` 测量相邻两次窗口提交的间隔。`--check` 要求每个正式样本都在 5 毫秒内完成。物理显示帧率还受屏幕刷新率与合成器限制。[测量方法与结果](docs/atlas.md)
 
 ## 可组合的工作台
 
@@ -348,7 +360,7 @@ cargo run --locked --example activity --features rich-text
 
 ## GitHub Actions 构建与发布
 
-[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。桌面包包含 `gallery`、`rgba`、`player`、`agent-harness`、`workbench`、`activity` 和 `counter`。
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。本分支的桌面打包配置包含 `gallery`、`rgba`、`player`、`agent-harness`、`workbench`、`activity`、`counter` 和 `atlas`。
 
 1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
 2. **准备版本**。同步两个 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。

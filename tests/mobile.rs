@@ -144,3 +144,21 @@ fn invalid_frames_stop_timers_and_never_draw() {
         assert_eq!(s.redraw_after(), None);
     }
 }
+
+#[test]
+fn retained_mobile_surface_repaints_after_suspend_and_rotation() {
+    let mut s = surface();
+    s.set_incremental(true);
+    let view = |ui: &mut Ui| {
+        ui.clear(0x123456);
+        ui.paint
+            .rounded(Rect::new(8., 10., 70., 36.), 5., ui.theme.accent);
+    };
+    let expected = s.render(512, 640, 2., view).unwrap().to_vec();
+    assert_eq!(s.render(512, 640, 2., view).unwrap(), expected);
+    s.suspend();
+    assert_eq!(s.render(512, 640, 2., view).unwrap(), expected);
+    let rotated = s.render(640, 512, 2., view).unwrap().to_vec();
+    s.set_incremental(false);
+    assert_eq!(s.render(640, 512, 2., view).unwrap(), rotated);
+}

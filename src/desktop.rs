@@ -1,6 +1,11 @@
 use crate::{Context, Event, Key, Pixmap, Rect, TouchPhase, Ui, input::Kind};
 use softbuffer::Surface;
-use std::{error::Error, num::NonZeroU32, rc::Rc, time::Instant};
+use std::{
+    error::Error,
+    num::NonZeroU32,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
@@ -17,6 +22,38 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[cfg(feature = "screen-picker")]
 mod picker;
+
+/// A completed desktop frame. Submission includes buffer acquisition, pixel
+/// conversion and present(), but the compositor may display the frame later.
+#[derive(Debug, Clone, Copy)]
+pub struct FrameTiming {
+    pub render: Duration,
+    pub submit: Duration,
+    pub submitted_at: Instant,
+    pub physical_size: [u32; 2],
+}
+
+/// Optional frame hooks for profiling or replaying input. Normal applications
+/// can continue to use [Window::run] with a closure.
+pub trait WindowApp {
+    /// Opt in for interfaces that repeatedly draw similar frames.
+    fn incremental(&self) -> bool {
+        false
+    }
+    /// Called only for drawable frames, after resize coalescing.
+    fn before_frame(&mut self, _context: &mut Context) {}
+    fn draw(&mut self, ui: &mut Ui);
+    /// Return Break to close the event loop after the last measured frame.
+    fn presented(&mut self, _timing: FrameTiming) -> std::ops::ControlFlow<()> {
+        std::ops::ControlFlow::Continue(())
+    }
+}
+
+impl<F: FnMut(&mut Ui)> WindowApp for F {
+    fn draw(&mut self, ui: &mut Ui) {
+        self(ui)
+    }
+}
 
 /// Single native window. Sizes are in logical pixels.
 pub struct Window {
@@ -55,6 +92,10 @@ impl Window {
     /// The closure is called on demand. Change application state in response
     /// to a widget, not unconditionally on every frame.
     pub fn run(self, view: impl FnMut(&mut Ui)) -> Result<()> {
+        self.run_app(view)
+    }
+
+    pub fn run_app(self, view: impl WindowApp) -> Result<()> {
         let events = EventLoop::new()?;
         events.set_control_flow(ControlFlow::Wait);
         let mut app = App {
@@ -82,6 +123,8 @@ struct Screen {
     cursor: CursorIcon,
     next_frame: Option<Instant>,
     hidden: bool,
+    continuous: bool,
+    scene: Option<Box<crate::paint::Scene>>,
 }
 
 impl Screen {
@@ -99,12 +142,14 @@ impl Screen {
             cursor: CursorIcon::Default,
             next_frame: None,
             hidden: false,
+            continuous: false,
+            scene: None,
         })
     }
 
-    fn draw(&mut self, ui: &mut Context, view: impl FnOnce(&mut Ui)) -> Result<ControlFlow> {
+    fn draw(&mut self, ui: &mut Context, app: &mut impl WindowApp) -> Result<Option<ControlFlow>> {
         if self.hidden {
-            return Ok(ControlFlow::Wait);
+            return Ok(Some(ControlFlow::Wait));
         }
         let w = &self.window;
         let size = w.inner_size();
@@ -112,7 +157,7 @@ impl Screen {
         let (Some(width), Some(height)) =
             (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
         else {
-            return Ok(ControlFlow::Wait);
+            return Ok(Some(ControlFlow::Wait));
         };
 
         let resized = self.presented != Some([size.width, size.height]);
@@ -122,7 +167,7 @@ impl Screen {
             && let Some(deadline) = self.next_frame
             && start < deadline
         {
-            return Ok(ControlFlow::WaitUntil(deadline));
+            return Ok(Some(ControlFlow::WaitUntil(deadline)));
         }
 
         let scale = w.scale_factor() as f32;
@@ -132,6 +177,7 @@ impl Screen {
             size.width as f32 / scale,
             size.height as f32 / scale,
         );
+        app.before_frame(ui);
         let layout = ui.motion.begin(bounds, start);
         // Limit raster work on dense displays only during interactive drags.
         // Layout and pointer coordinates always use the original scale.
@@ -143,15 +189,66 @@ impl Screen {
             size.height.div_ceil(step),
         )
         .ok_or("invalid frame dimensions")?;
-        let again = ui.paint_frame(pixels, scale / step as f32, layout, view);
+        let retain = !preview && app.incremental();
+        if resized || !retain {
+            self.scene = None;
+        }
+        if retain {
+            self.scene.get_or_insert_with(Default::default);
+        }
+        let again = ui.paint_frame(
+            pixels,
+            scale / step as f32,
+            layout,
+            self.scene.as_deref_mut(),
+            |ui| app.draw(ui),
+        );
+        let rendered = Instant::now();
         // Leave the previous surface attached until a complete replacement is ready.
         if resized {
             self.surface.resize(width, height)?;
         }
         let mut frame = self.surface.buffer_mut()?;
-        present_pixels(pixels, &mut frame, size.width as usize, preview);
+        // Only compare against an immediately preceding frame. Resizes,
+        // new buffers and redraws after an idle period need the full surface.
+        let incremental = !resized
+            && !preview
+            && frame.age() == 1
+            && self.continuous
+            && size.width <= i16::MAX as u32
+            && size.height <= i16::MAX as u32;
+        let patches = self
+            .scene
+            .as_ref()
+            .map(|s| s.patches.as_slice())
+            .unwrap_or_default();
+        let damage = if incremental && !patches.is_empty() && patches.len() <= 64 {
+            present_patches(pixels, &mut frame, patches)
+        } else if incremental {
+            changed_pixels(pixels, &mut frame)
+        } else {
+            present_pixels(pixels, &mut frame, size.width as usize, preview);
+            Vec::new()
+        };
         w.pre_present_notify();
-        frame.present()?;
+        if damage.is_empty() {
+            frame.present()?;
+        } else {
+            frame.present_with_damage(&damage)?;
+        }
+        self.continuous = again;
+        let submitted_at = Instant::now();
+        if app
+            .presented(FrameTiming {
+                render: rendered - start,
+                submit: submitted_at - rendered,
+                submitted_at,
+                physical_size: [size.width, size.height],
+            })
+            .is_break()
+        {
+            return Ok(None);
+        }
         self.presented = Some([size.width, size.height]);
         if self.ime != ui.input.ime.is_some() {
             self.ime = ui.input.ime.is_some();
@@ -173,15 +270,100 @@ impl Screen {
             w.set_cursor(cursor);
             self.cursor = cursor;
         }
-        self.next_frame = Some(start + crate::motion::FRAME);
+        self.next_frame = Some(start + ui.motion.interval());
         if again {
             w.request_redraw();
         }
-        Ok(ui
-            .redraw_after()
-            .and_then(|delay| start.checked_add(delay))
-            .map_or(ControlFlow::Wait, ControlFlow::WaitUntil))
+        Ok(Some(
+            ui.redraw_after()
+                .and_then(|delay| start.checked_add(delay))
+                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
+        ))
     }
+}
+
+// The renderer already knows which pixels changed. When the native buffer
+// has age one, convert and submit those regions without scanning other pixels.
+fn present_patches(
+    pixels: &Pixmap,
+    frame: &mut [u32],
+    patches: &[crate::paint::Patch],
+) -> Vec<softbuffer::Rect> {
+    let stride = pixels.width() as usize;
+    let src = pixels.data().as_chunks::<4>().0;
+    patches
+        .iter()
+        .map(|p| {
+            for y in p.y..p.y + p.h {
+                let start = y * stride + p.x;
+                for (from, to) in src[start..start + p.w]
+                    .iter()
+                    .zip(&mut frame[start..start + p.w])
+                {
+                    *to = u32::from_be_bytes(*from) >> 8;
+                }
+            }
+            softbuffer::Rect {
+                x: p.x as u32,
+                y: p.y as u32,
+                width: NonZeroU32::new(p.w as u32).unwrap(),
+                height: NonZeroU32::new(p.h as u32).unwrap(),
+            }
+        })
+        .collect()
+}
+
+// Compare short runs in the native format. No copy of the previous frame
+// is needed. Merge changed rows into horizontal bands to bound submission cost.
+fn changed_pixels(pixels: &Pixmap, frame: &mut [u32]) -> Vec<softbuffer::Rect> {
+    const RUN: usize = 128;
+    const BAND: usize = 32;
+    let stride = pixels.width() as usize;
+    let mut out: Vec<softbuffer::Rect> = Vec::new();
+    let mut converted = [0u32; RUN];
+    let src = pixels.data().as_chunks::<4>().0;
+    for (band, (src, dst)) in src
+        .chunks(stride * BAND)
+        .zip(frame.chunks_mut(stride * BAND))
+        .enumerate()
+    {
+        let (mut left, mut right) = (stride, 0);
+        let height = src.len() / stride;
+        for (src, dst) in src.chunks_exact(stride).zip(dst.chunks_exact_mut(stride)) {
+            for (i, (input, output)) in src.chunks(RUN).zip(dst.chunks_mut(RUN)).enumerate() {
+                let block = &mut converted[..input.len()];
+                for (src, dst) in input.iter().zip(&mut *block) {
+                    *dst = u32::from_be_bytes(*src) >> 8;
+                }
+                if block != output {
+                    output.copy_from_slice(block);
+                    left = left.min(i * RUN);
+                    right = right.max(i * RUN + input.len());
+                }
+            }
+        }
+        if left >= right {
+            continue;
+        }
+        let x = left as u32;
+        let y = (band * BAND) as u32;
+        let width = NonZeroU32::new((right - left) as u32).unwrap();
+        if let Some(prev) = out.last_mut()
+            && prev.x == x
+            && prev.width == width
+            && prev.y + prev.height.get() == y
+        {
+            prev.height = NonZeroU32::new(prev.height.get() + height as u32).unwrap();
+        } else {
+            out.push(softbuffer::Rect {
+                x,
+                y,
+                width,
+                height: NonZeroU32::new(height as u32).unwrap(),
+            });
+        }
+    }
+    out
 }
 
 fn present_pixels(pixels: &Pixmap, frame: &mut [u32], stride: usize, preview: bool) {
@@ -189,8 +371,9 @@ fn present_pixels(pixels: &Pixmap, frame: &mut [u32], stride: usize, preview: bo
         u32::from_be_bytes([0, pixel.red(), pixel.green(), pixel.blue()])
     };
     if !preview {
-        for (src, dst) in pixels.pixels().iter().zip(frame) {
-            *dst = rgb(src);
+        // Read a complete RGBA word so LLVM can vectorize the swizzle.
+        for (src, dst) in pixels.data().as_chunks::<4>().0.iter().zip(frame) {
+            *dst = u32::from_be_bytes(*src) >> 8;
         }
         return;
     }
@@ -222,7 +405,7 @@ struct App<F> {
     error: Option<Box<dyn Error>>,
 }
 
-impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
+impl<F: WindowApp> ApplicationHandler for App<F> {
     fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
         #[cfg(feature = "screen-picker")]
         if self.picker.is_some() {
@@ -277,6 +460,7 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
             CloseRequested => return events.exit(),
             Occluded(hidden) => {
                 screen.hidden = hidden;
+                screen.continuous = false;
                 if hidden {
                     events.set_control_flow(ControlFlow::Wait);
                 } else {
@@ -291,7 +475,8 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
             Resized(_) | ScaleFactorChanged { .. } => return window.request_redraw(),
             RedrawRequested => {
                 match screen.draw(&mut self.ui, &mut self.view) {
-                    Ok(flow) => events.set_control_flow(flow),
+                    Ok(Some(flow)) => events.set_control_flow(flow),
+                    Ok(None) => events.exit(),
                     Err(e) => {
                         self.error = Some(e);
                         events.exit();
@@ -413,6 +598,26 @@ impl<F: FnMut(&mut Ui)> ApplicationHandler for App<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damage_covers_only_changed_bands_and_includes_partial_edges() {
+        let mut pixels = Pixmap::new(259, 101).unwrap();
+        let mut frame = vec![0; 259 * 101];
+        for (x, y) in [(129, 0), (129, 63), (258, 100)] {
+            let start = 4 * (y * 259 + x);
+            pixels.data_mut()[start..start + 4].copy_from_slice(&[56, 81, 42, 255]);
+        }
+        let damage = changed_pixels(&pixels, &mut frame);
+        assert_eq!(damage.len(), 2);
+        let bounds = |r: &softbuffer::Rect| (r.x, r.y, r.width.get(), r.height.get());
+        assert_eq!(bounds(&damage[0]), (128, 0, 128, 64));
+        assert_eq!(bounds(&damage[1]), (256, 96, 3, 5));
+        assert_eq!(frame[258 + 100 * 259], 0x38512a);
+        let mut reference = vec![0; frame.len()];
+        present_pixels(&pixels, &mut reference, 259, false);
+        assert_eq!(reference, frame);
+        assert!(changed_pixels(&pixels, &mut frame).is_empty());
+    }
 
     #[test]
     fn preview_covers_odd_sized_surface_including_last_column_and_row() {

@@ -323,7 +323,7 @@ impl Session {
                     }
                     RedrawRequested => {
                         let sample = still_sample(image, view, self.cursor);
-                        popup.draw(&mut self.ui, |ui| {
+                        popup.draw(&mut self.ui, &mut |ui: &mut crate::Ui| {
                             let scale = ui.paint.scale();
                             let logical = |r: Rect| {
                                 Rect::new(r.x / scale, r.y / scale, r.w / scale, r.h / scale)
@@ -404,7 +404,9 @@ impl Session {
                     if !covered {
                         let lens = capture.sample(point)?;
                         if self.previous.as_ref() != Some(&lens) {
-                            popup.draw(&mut self.ui, |ui| lens.paint(&mut ui.paint, [0., 0.]))?;
+                            popup.draw(&mut self.ui, &mut |ui: &mut crate::Ui| {
+                                lens.paint(&mut ui.paint, [0., 0.])
+                            })?;
                             self.previous = Some(lens);
                         }
                     }

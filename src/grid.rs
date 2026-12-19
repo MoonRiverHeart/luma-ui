@@ -110,8 +110,7 @@ impl Grid {
             theme.surface
         };
         let radius = painter.style().panel_radius.map_or(6., |r| r.min(14.));
-        painter.rounded(cell, radius, edge);
-        painter.rounded(cell.inset(1.), radius - 1., face);
+        painter.framed(cell, radius, edge, face);
         let caption = 22_f32.min(cell.h * 0.4);
         let image = Rect::new(cell.x, cell.y, cell.w, cell.h - caption).inset(2.);
         painter.rounded(
