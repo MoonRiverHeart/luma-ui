@@ -8,6 +8,19 @@
 JNIEXPORT jint JNICALL JNI(create)(JNIEnv *env, jclass cls) { return luma_create(); }
 JNIEXPORT void JNICALL JNI(destroy)(JNIEnv *env, jclass cls, jint v) { luma_destroy(v); }
 JNIEXPORT void JNICALL JNI(suspend)(JNIEnv *env, jclass cls, jint v) { luma_suspend(v); }
+JNIEXPORT jfloat JNICALL JNI(videoLeft)(JNIEnv *env, jclass cls, jint v) { return luma_video_left(v); }
+JNIEXPORT jfloat JNICALL JNI(videoTop)(JNIEnv *env, jclass cls, jint v) { return luma_video_top(v); }
+JNIEXPORT jfloat JNICALL JNI(videoBottom)(JNIEnv *env, jclass cls, jint v) { return luma_video_bottom(v); }
+JNIEXPORT jint JNICALL JNI(videoCommand)(JNIEnv *env, jclass cls, jint v) { return luma_video_command(v); }
+JNIEXPORT void JNICALL JNI(videoStatus)(JNIEnv *env, jclass cls, jint v, jdouble pos, jdouble duration, jint state) {
+    luma_video_status(v, pos, duration, state);
+}
+JNIEXPORT jboolean JNICALL JNI(closeVideo)(JNIEnv *env, jclass cls, jint v) { return luma_close_video(v); }
+JNIEXPORT jstring JNICALL JNI(takeVideo)(JNIEnv *env, jclass cls, jint v) {
+    char url[4096];
+    return luma_take_video(v, url, sizeof(url)) ? (*env)->NewStringUTF(env, url) : NULL;
+}
+
 JNIEXPORT jboolean JNICALL JNI(takeImageRequest)(JNIEnv *env, jclass cls, jint v) {
     return luma_take_image_request(v) ? JNI_TRUE : JNI_FALSE;
 }
@@ -50,4 +63,82 @@ JNIEXPORT jint JNICALL JNI(render)(JNIEnv *env, jclass cls, jint view, jobject b
     }
     AndroidBitmap_unlockPixels(env, bitmap);
     return luma_delay(view);
+}
+
+JNIEXPORT jboolean JNICALL JNI(playing)(JNIEnv *env, jclass cls, jint v) {
+    return luma_playing(v) ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT void JNICALL JNI(audioFailed)(JNIEnv *env, jclass cls, jint v) {
+    luma_audio_failed(v);
+}
+JNIEXPORT void JNICALL JNI(audioRead)(JNIEnv *env, jclass cls, jint v, jshortArray pcm) {
+    jsize n = (*env)->GetArrayLength(env, pcm);
+    jshort *ptr = (*env)->GetShortArrayElements(env, pcm, NULL);
+    if (!ptr) return;
+    luma_audio_read(v, ptr, n);
+    (*env)->ReleaseShortArrayElements(env, pcm, ptr, 0);
+}
+
+// Resolve the app class while the application's class loader is active.
+// The Rust feed worker is not a Java thread and must attach for each call.
+static JavaVM *session_vm;
+static jclass session_class;
+static jmethodID session_read, session_write;
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+    jclass cls = (*env)->FindClass(env, "dev/luma/demo/VideoSession");
+    if (!cls) return JNI_ERR;
+    session_class = (*env)->NewGlobalRef(env, cls);
+    if (!session_class) return JNI_ERR;
+    session_read = (*env)->GetStaticMethodID(env, cls, "read", "()[B");
+    if (!session_read) return JNI_ERR;
+    session_write = (*env)->GetStaticMethodID(env, cls, "write", "([B)Z");
+    if (!session_write) return JNI_ERR;
+    session_vm = vm;
+    return JNI_VERSION_1_6;
+}
+
+static int32_t session_call(uint8_t *out, const uint8_t *in, size_t n) {
+    if (!session_vm || n > 2048) return -1;
+    JNIEnv *env = NULL;
+    jint state = (*session_vm)->GetEnv(session_vm, (void **)&env, JNI_VERSION_1_6);
+    if (state == JNI_EDETACHED) {
+        if ((*session_vm)->AttachCurrentThread(session_vm, &env, NULL) != JNI_OK) return -1;
+    } else if (state != JNI_OK) return -1;
+    int32_t result = -1;
+    jbyteArray buf;
+    if (out) {
+        buf = (*env)->CallStaticObjectMethod(env, session_class, session_read);
+        if (buf && !(*env)->ExceptionCheck(env)) {
+            jsize size = (*env)->GetArrayLength(env, buf);
+            if (size >= 0 && (size_t)size <= n) {
+                if (size) (*env)->GetByteArrayRegion(env, buf, 0, size, (jbyte *)out);
+                result = size;
+            }
+        }
+    } else {
+        buf = (*env)->NewByteArray(env, (jsize)n);
+        if (buf) {
+            if (n) (*env)->SetByteArrayRegion(env, buf, 0, (jsize)n, (const jbyte *)in);
+            if (!(*env)->ExceptionCheck(env) &&
+                (*env)->CallStaticBooleanMethod(env, session_class, session_write, buf)) result = 0;
+        }
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = -1;
+    }
+    if (buf) (*env)->DeleteLocalRef(env, buf);
+    if (state == JNI_EDETACHED) (*session_vm)->DetachCurrentThread(session_vm);
+    return result;
+}
+
+int32_t luma_session_read(uint8_t *out, size_t capacity) {
+    return session_call(out, NULL, capacity);
+}
+
+int32_t luma_session_write(const uint8_t *data, size_t len) {
+    return session_call(NULL, data, len);
 }

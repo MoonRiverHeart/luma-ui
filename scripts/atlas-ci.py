@@ -8,7 +8,7 @@ import subprocess
 report = Path("target/atlas-2x.csv")
 with report.open("w") as output:
     subprocess.run(
-        ["target/release/examples/atlas", "--bench", "--scale", "2", "--frames", "120"],
+        ["target/release/luma", "--bench", "--scale", "2", "--frames", "120"],
         stdout=output, check=True,
     )
 

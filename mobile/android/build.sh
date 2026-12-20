@@ -13,6 +13,8 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 mkdir -p "$out" "$work/classes" "$work/assets"
 cp mobile/assets/OFL.txt "$work/assets/"
+export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang" AR_aarch64_linux_android="$bin/llvm-ar"
+export CC_x86_64_linux_android="$bin/x86_64-linux-android24-clang" AR_x86_64_linux_android="$bin/llvm-ar"
 cargo build --locked --release -p luma-mobile --target aarch64-linux-android --target x86_64-linux-android
 for pair in aarch64:arm64-v8a x86_64:x86_64; do
     arch=${pair%:*}

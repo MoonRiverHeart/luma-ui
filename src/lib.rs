@@ -1,6 +1,8 @@
 //! A small, immediate-mode UI. Application state lives in your closure.
 #![forbid(unsafe_code)]
 
+mod canvas;
+pub use canvas::CanvasInput;
 mod color;
 pub mod color_picker;
 pub mod controls;
@@ -16,6 +18,7 @@ pub mod inspector;
 mod list;
 mod mobile;
 mod motion;
+mod navigation;
 mod paint;
 #[cfg(feature = "rich-text")]
 pub mod rich;
@@ -38,11 +41,14 @@ pub use desktop::{FrameTiming, Window, WindowApp};
 pub use input::{Event, Key, TextDrag, TouchPhase};
 pub use list::{FoldHeader, StickyList, StickyWindow};
 pub use mobile::MobileSurface;
-pub use paint::{Color, Painter, Rect, RetainedFrame, Text};
+pub use motion::MotionMode;
+pub use paint::{CircularSprite, Color, Painter, Rect, RetainedFrame, Text};
 pub use scrollbar::{ScrollTrack, Scrollbars};
 pub use timeline::{HoverDelay, TimelineItem, TimelineResponse};
 pub use tiny_skia::Pixmap;
 pub use widgets::EditResponse;
+#[cfg(feature = "desktop")]
+pub use winit::window::{Fullscreen as NativeFullscreen, Window as NativeWindow};
 
 use input::Input;
 use motion::Motion;
@@ -187,12 +193,30 @@ impl Context {
         Some(Self::new(Fonts::from_bytes(data)?))
     }
 
+    /// Forget focus, pointer capture, editor state and tweens after replacing a page.
+    /// Keep font and drawing caches, display timing and the current window geometry.
+    pub fn reset_page(&mut self) {
+        #[cfg(feature = "screen-picker")]
+        let portal = self.input.pick.portal;
+        self.input = Input::default();
+        #[cfg(feature = "screen-picker")]
+        {
+            self.input.pick.portal = portal;
+        }
+        self.motion.reset_page();
+    }
+
     /// Target cadence during transitions and live desktop resizing. This
     /// doesn't start an idle render loop or override the compositor.
     /// Pass None to follow the host display again (16 ms fallback).
     pub fn set_frame_interval(&mut self, interval: Option<Duration>) {
         self.motion.interval =
             interval.map(|d| d.clamp(Duration::from_millis(1), Duration::from_secs(1)));
+    }
+
+    /// Read the exact text at the time of the most recent editor copy request.
+    pub fn take_copied_text(&mut self) -> Option<String> {
+        self.input.copied_text.take()
     }
 
     /// Next timer requested by the view, for custom event loops.
@@ -246,6 +270,7 @@ impl Context {
         let mut ui = Ui {
             paint: Painter {
                 style: self.style,
+                offset: [0.; 2],
                 target,
                 scale,
                 fonts: &mut self.fonts,
@@ -271,7 +296,7 @@ impl Context {
         let mut bars = std::mem::take(&mut ui.input.bars);
         bars.paint(&mut ui);
         ui.input.bars = bars;
-        ui.paint.finish();
+        ui.finish_transition();
         self.motion.end();
         self.input.end()
     }
@@ -346,6 +371,11 @@ impl Ui<'_> {
     /// Wake once after the shortest requested interval in this frame.
     pub fn request_redraw_after(&mut self, delay: Duration) {
         self.input.delay = Some(self.input.delay.map_or(delay, |old| old.min(delay)));
+    }
+
+    /// Consume a pending editor copy before the desktop host handles it.
+    pub fn take_copied_text(&mut self) -> Option<String> {
+        self.input.copied_text.take()
     }
 
     pub fn dropped_files(&self) -> &[PathBuf] {

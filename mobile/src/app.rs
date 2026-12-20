@@ -1,6 +1,10 @@
 //! Application state and UI, identical on all three hosts.
 use crate::landscape::{Landscape, Scene};
-use crate::preview::Preview;
+use crate::{
+    demos::Demos,
+    nav::{self, Page, TABS},
+    preview::Preview,
+};
 use luma_ui::{Pixmap, Rect, Text, Ui};
 
 pub struct App {
@@ -11,7 +15,9 @@ pub struct App {
     seed: u32,
     layer: Option<Landscape>,
     rgba: Preview,
-    show_rgba: bool,
+    pub(crate) page: Page,
+    last: Page,
+    pub(crate) demos: Demos,
     pub request_image: bool,
     pub image: Option<Pixmap>,
 }
@@ -26,7 +32,9 @@ impl Default for App {
             seed: 752,
             layer: None,
             rgba: Preview::default(),
-            show_rgba: false,
+            page: Page::Gallery,
+            last: Page::Gallery,
+            demos: Demos::default(),
             request_image: false,
             image: None,
         }
@@ -35,6 +43,7 @@ impl Default for App {
 
 impl App {
     pub fn release_images(&mut self) {
+        self.demos.suspend();
         self.layer = None;
         self.image = None;
     }
@@ -42,11 +51,8 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         ui.dark_mode(self.night);
         let b = ui.content_bounds();
-        let wide = b.w >= 570. && b.w > b.h;
-        let width = (b.w - 32.).min(if wide { 960. } else { 490. });
-        let x = b.x + (b.w - width) / 2.;
         let t = ui.theme;
-        if width < 244. || b.h < 235. {
+        if b.w < 276. || b.h < 235. {
             ui.paint
                 .text(b, "Luma UI", Text::new(22., t.accent).bold().center());
             return;
@@ -71,73 +77,108 @@ impl App {
             }
             return;
         }
-        if self.show_rgba {
-            let pick = Rect::new(x, top, (width - 176.).min(120.), 34.);
-            self.request_image |= ui.clickable(pick, |p, hover, _| {
-                p.control(pick, 10., if hover { t.hover } else { t.accent });
-                p.text(
-                    pick,
-                    "图片取色",
-                    Text::new(14., t.on_accent()).bold().center(),
-                );
-            });
-        } else {
-            ui.style_button(Rect::new(x + width - 242., top, 66., 34.));
-            if width >= 284. {
-                let logo = Rect::new(x, top, 34., 34.);
-                ui.paint.control(logo, 10., t.accent);
-                ui.paint.line(
-                    &[
-                        (x + 7., top + 22.),
-                        (x + 15., top + 10.),
-                        (x + 23., top + 23.),
-                    ],
-                    3.1,
-                    0xffffff,
-                );
-                ui.paint.line(
-                    &[
-                        (x + 15., top + 23.),
-                        (x + 22., top + 13.),
-                        (x + 27., top + 21.),
-                    ],
-                    3.1,
-                    luma_ui::mix(t.accent, 0xffffff, 0.72),
-                );
-                let room = width - 242. - 44. - 9.;
-                let text = ui.style().heading(20., t.text);
-                if let Some(label) = ["Luma UI", "Luma"]
-                    .into_iter()
-                    .find(|label| ui.paint.measure(label, text) <= room)
-                {
-                    ui.paint
-                        .text(Rect::new(x + 44., top, room, 34.), label, text);
-                }
-            }
-        }
-        let page = Rect::new(x + width - 169., top, 66., 34.);
-        if ui.clickable(page, |p, hover, down| {
-            p.control(page, 10., if hover { t.border } else { t.soft });
-            p.text(
-                page,
-                if self.show_rgba { "风景" } else { "RGBA" },
-                Text::new(15., if down { t.pressed } else { t.accent })
-                    .bold()
-                    .center(),
-            );
+        let (b, bar) = nav::layout(b);
+        let wide = b.w >= 448. && b.w > b.h;
+        let width = (b.w - 32.).min(if wide { 960. } else { 490. });
+        let x = b.cx() - width / 2.;
+        // A navigation tap schedules the new page for the next frame.
+        // This frame finishes the old body with the updated navigation.
+        let page = self.page;
+        let y = top + if b.h < 350. { 42. } else { 52. };
+        ui.transition_page(page as usize, Rect::new(b.x, y, b.w, b.bottom() - y));
+        let tab = TABS
+            .iter()
+            .position(|p| *p == page)
+            .unwrap_or(TABS.len() - 1);
+        if let Some(i) = ui.navigation_bar(bar, &TABS.map(Page::title), tab, |p, i, x, y, c| {
+            TABS[i].icon(p, x, y, c)
         }) {
-            self.show_rgba = !self.show_rgba;
+            self.page = TABS[i];
         }
+        if page != self.last {
+            ui.reset_page_motion();
+            if self.last == Page::Gallery {
+                self.layer = None;
+            }
+            self.demos.leave(self.last);
+            self.last = page;
+        }
+        let compact = width < 312.;
+        let label = Rect::new(x, top, width - if compact { 174. } else { 246. }, 34.);
+        if page == Page::Rgba {
+            self.request_image |= ui.clickable(
+                Rect {
+                    w: label.w.min(112.),
+                    ..label
+                },
+                |p, r, _| {
+                    let pick = Rect {
+                        w: label.w.min(112.),
+                        ..label
+                    };
+                    p.control(pick, 10., if r { t.hover } else { t.accent });
+                    p.text(
+                        pick,
+                        "图片取色",
+                        Text::new(14., t.on_accent()).bold().center(),
+                    );
+                },
+            );
+        } else if compact && page == Page::All {
+            crate::shared::motion_button(ui, label);
+        } else if page == Page::Gallery {
+            let logo = Rect::new(x, top, 34., 34.);
+            ui.paint.control(logo, 10., t.accent);
+            Page::Gallery.icon(&mut ui.paint, logo.cx(), logo.cy(), t.on_accent());
+            if label.w >= 92. {
+                ui.paint.text(
+                    Rect::new(x + 42., top, label.w - 42., 34.),
+                    if label.w >= 122. { "Luma UI" } else { "Luma" },
+                    ui.style().heading(19., t.text),
+                );
+            }
+        } else {
+            let title = match page {
+                Page::Music => "Luma Music",
+                Page::Atlas => "Atlas",
+                Page::All => "全部示例",
+                _ => page.title(),
+            };
+            ui.paint.text(
+                label,
+                if label.w < 110. { page.title() } else { title },
+                ui.style()
+                    .heading(if label.w < 80. { 16. } else { 19. }, t.text),
+            );
+        }
+        if !compact {
+            crate::shared::motion_button(ui, Rect::new(x + width - 238., top, 66., 34.));
+        }
+        ui.style_button(Rect::new(x + width - 166., top, 66., 34.));
         ui.at(Rect::new(x + width - 91., top + 3., 91., 28.), |ui| {
             ui.switch("深色", &mut self.night);
         });
-
-        let y = top + if b.h < 350. { 42. } else { 54. };
-        let bottom = b.bottom().min(ui.bounds().bottom() - 12.);
+        let bottom = b.bottom().min(ui.bounds().bottom() - 10.);
         let room = bottom - y;
-        if self.show_rgba {
-            self.rgba.show(ui, Rect::new(x, y, width, room));
-            return;
+        let body = Rect::new(x, y, width, room);
+        match page {
+            Page::Gallery => {}
+            Page::Rgba => return self.rgba.show(ui, body),
+            Page::All => {
+                if let Some(page) = nav::launcher(ui, body) {
+                    self.page = page;
+                }
+                return;
+            }
+            Page::Video => {
+                self.demos.video.set_player_safe_area(ui.content_bounds());
+                // Paint up to the actual edges of the header and navigation.
+                let page = nav::video_bounds(ui.bounds(), bar, top + 34.);
+                self.demos.show(Page::Video, ui, page);
+                self.demos.video.native_player(ui, None);
+                return;
+            }
+            page => return self.demos.show(page, ui, body),
         }
         let (art, controls) = if wide {
             let w = (width * 0.47).min(385.);
@@ -147,7 +188,7 @@ impl App {
             )
         } else {
             let gap = if room < 484. { 10. } else { 18. };
-            let h = (room * 0.48).clamp(246., 358.).min(room);
+            let h = (room * 0.48).clamp(226., 358.).min(room);
             // Let the landscape absorb the extra height on tall phones.
             let scene = (room - h - gap).max(0.);
             let panel_y = if scene > 30. { bottom - h } else { y };
@@ -258,9 +299,9 @@ mod tests {
     #[test]
     fn tall_and_wide_previews_use_the_full_available_height() {
         for (width, height, top, bottom, preview_height) in [
-            (400, 960, 0, 0, 506),
-            (400, 960, 48, 34, 442),
-            (950, 620, 0, 0, 542),
+            (400, 960, 0, 0, 436),
+            (400, 960, 48, 34, 365),
+            (950, 620, 0, 0, 546),
         ] {
             let font = include_bytes!("../assets/LumaSubset.ttf");
             let mut surface = MobileSurface::new(Context::with_font(font.to_vec()).unwrap());

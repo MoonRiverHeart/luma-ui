@@ -1,14 +1,42 @@
-# Luma UI 桌面示例
+# Luma UI
 
-所有示例默认使用纸墨风格。按 **F6** 切换 Paper / Classic，或在 `gallery` 顶部点击当前风格名称。深浅色开关保持独立。
+解压后打开 `luma`，Windows 下打开 `luma.exe`。所有示例共用一个窗口。点左上角的四点图标查看全部示例，也可以直接用顶部导航切换。拖动导航空白处移动窗口，双击可最大化或还原。拖动边缘或四角调整大小。右上角依次为最小化、最大化或还原、关闭。
 
-桌面包还提供 `counter` 计数器、`activity` 时间线与配色、`workbench` 场景工作台和 `agent-harness`。Luma Agent 默认在当前目录使用本地工具，切换到外部执行器前请查看[数据范围与设置](https://github.com/MoonRiverHeart/luma-ui/blob/v0.3.1/harness/README.md)。
+导航栏右侧的 **高动效** 控制悬停、点击反馈和弹簧动画。切页时导航栏固定，内容按前进或返回方向滑动。可在「风景」页的卡片标题中按住左键拖选文字，用 Ctrl / Cmd + C 复制。
 
-解压后运行 `rgba` 预览颜色，运行 `gallery` 查看控件和实时风景，运行 `player` 体验音乐播放器。Windows 下文件名带有 `.exe`。
+按 **F6** 切换 Paper 和 Classic。风景页还可单独切换深浅色。页面切换后保留操作状态，离开音乐页会暂停播放。
+
+| 页面 | 命令行入口 |
+| --- | --- |
+| 全部示例 | `luma --demo all` |
+| 风景和基础控件 | `luma` |
+| 颜色预览与取色 | `luma --demo rgba` |
+| 音乐播放器 | `luma --demo player` |
+| Atlas 百万星表 | `luma --demo atlas` |
+| 行星工作台 | `luma --demo workbench` |
+| 时间线与配色 | `luma --demo activity` |
+| 计数器 | `luma --demo counter` |
+| Luma Agent | `luma --demo agent` |
+| B 站视频画布 | `luma --demo video` |
+| 动效检测 | `luma --demo motion` |
+
+Linux 和 macOS 在终端中运行解压目录下的程序时，使用 `./luma`。显式指定 `--headless` 会离屏绘制一次后退出，`--snapshot preview.png` 可保存画面。Luma Agent 默认在当前目录使用本地工具，切换到外部执行器前请查看[数据范围与设置](https://github.com/MoonRiverHeart/luma-ui/blob/main/harness/README.md)。
+
+## 视频画布
+
+拖动平移、滚轮缩放。触控板双指平移，可用捏合手势、Ctrl 加滚动、Ctrl / Cmd 加 `+` 或 `-` 缩放。推荐（蓝）、热门（橙）、喜欢（玫红）和关注（青绿）交错排布。点顶部来源只看该类视频，再点恢复混排。长按空白处看标题，松开恢复封面。顶部可切换深色配色。点 **设置** 自定义水流光影、圆圈阴影和拖动方向。点击 **总览** 查看四个分区，点击 **刷新** 换一批。个人列表首次使用时需要扫码登录。
+
+登录成功后，应用会把会话凭据存到当前用户的系统凭据库。Windows 使用凭据管理器，macOS 使用钥匙串，Linux 需要可用的 Secret Service。进入视频页时会自动验证，服务端确认会话失效后需要重新扫码。点 **账号** 可以查看保存状态，点 **退出登录** 可清除本机记录。
+
+点击封面，播放器以点击位置为圆心扩散，直到覆盖整个视频画布。顶部工具栏保持可用，窗口大小和位置不变。点画面或按空格暂停、继续，拖动进度条定位，点 **弹幕** 开关弹幕。点 **返回** 或按 Esc 返回原来的画布位置。播放器只使用公开单段 MP4，使用 [libmpv](https://github.com/mpv-player/mpv/tree/master/include/mpv) 的原生渲染接口。应用包不附带解码库，缺少解码库时其余页面和画布仍可使用。
+
+- Linux 需要系统动态库 `libmpv.so.2`，Debian / Ubuntu 对应 `libmpv2`。
+- macOS 使用 `libmpv.2.dylib`，支持 Homebrew 在 Apple 芯片和 Intel 机器上的默认库目录。
+- Windows 使用与程序架构匹配的 `libmpv-2.dll` 或 `mpv-2.dll`，与 `luma.exe` 放在同一目录。
 
 ## Atlas 百万星表
 
-运行 `atlas`，点击「逐项压测」可回放 24 项控件操作并显示每项的最低 FPS 和超时帧数。压测使用独立的编辑状态，点击「返回星图」继续浏览。命令行运行 `atlas --window-bench --size 1920x1080 --check` 检测窗口提交间隔，或运行 `atlas --bench --scale 2 --check` 检测 2 倍缩放离屏绘制。任一正式样本超过 5 ms 即返回非零退出码。
+进入星表页，点击「逐项压测」可回放 24 项控件操作并显示每项的最低 FPS 和超时帧数。压测使用独立的编辑状态，点击「返回星图」继续浏览。命令行运行 `luma --window-bench --size 1920x1080 --check` 检测窗口提交间隔，或运行 `luma --bench --scale 2 --check` 检测 2 倍缩放离屏绘制。任一正式样本超过 5 ms 即返回非零退出码。
 
 ## RGBA 颜色预览
 
@@ -16,7 +44,7 @@
 
 1. 输入 `#64BEF5CC` 或拖动四条滑轨。R、G、B 分别代表红、绿、蓝，A 从 0 到 1 表示从透明到不透明。预设色只改变 RGB。
 2. 在棋盘格上点击放置标记。切换 Fit（等比留边）、Fill（等比裁剪）和 Stretch（拉伸）观察标记的位置。图像外的留边不参与拾取。
-3. 「重置」恢复初始颜色、Fit 和中心标记。命令行运行 `rgba --snapshot rgba.png` 可将默认画面保存到 PNG。
+3. 「重置」恢复初始颜色、Fit 和中心标记。命令行运行 `luma --demo rgba --snapshot rgba.png` 可将默认画面保存到 PNG。
 
 ## 播放器和系统要求
 

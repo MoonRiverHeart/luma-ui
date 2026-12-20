@@ -51,7 +51,32 @@ struct Index {
   private dirty: boolean = false;
   private insetsDirty: boolean = true;
   private events: PointerSample[] = [];
-  private finger: number = -1;
+  private fingers: Set<number> = new Set<number>();
+  @State private videoURL: string = '';
+  @State private videoLeft: number = 0;
+  @State private videoTop: number = 0;
+  @State private videoBottom: number = 0;
+  private controller: VideoController = new VideoController();
+  private mediaDuration: number = 0;
+  private mediaTime: number = 0;
+  private playback: number = 0;
+  private clockChanged: boolean = false;
+
+  private reportVideo(state: number, position: number): void {
+    if (!this.videoURL || !this.visible) return;
+    this.mediaTime = position;
+    this.playback = state;
+    this.clockChanged = true;
+    this.requestFrame();
+  }
+
+  onBackPress(): boolean {
+    if (!this.videoURL) return false;
+    luma.closeVideo(this.viewId);
+    this.videoURL = '';
+    this.requestFrame();
+    return true;
+  }
   private selected: SelectedImage | undefined = undefined;
   @State private dark: boolean = false;
   private styled: boolean = false;
@@ -116,11 +141,12 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.videoURL = '';
     this.visible = false;
     this.revision++;
     clearTimeout(this.timer);
     this.scheduled = false;
-    this.finger = -1;
+    this.fingers.clear();
     this.events = [];
     this.selected = undefined;
     this.pixels = undefined;
@@ -172,6 +198,11 @@ struct Index {
         if (luma.touch(id, point.phase, point.id, point.x, point.y)) redraw = true;
       }
       this.events = [];
+      if (this.clockChanged && this.videoURL) {
+        this.clockChanged = false;
+        luma.videoStatus(id, this.playback, this.mediaTime, this.mediaDuration);
+        redraw = true;
+      }
       if (!redraw) return;
       clearTimeout(this.timer);
       // Only the back buffer may be written while ArkUI displays the front.
@@ -192,6 +223,29 @@ struct Index {
       this.pixels = target;
       this.displayedRevision = revision;
       this.styleBars(result === 1);
+      const url = luma.takeVideo(id);
+      if (url || this.videoURL) {
+        this.videoLeft = luma.videoLeft(id);
+        this.videoTop = luma.videoTop(id);
+        this.videoBottom = luma.videoBottom(id);
+        if (url) {
+          this.clockChanged = false;
+          this.mediaTime = 0;
+          this.mediaDuration = 0;
+          this.playback = 0;
+          this.videoURL = url;
+        }
+        if (this.videoTop === 0) {
+          this.videoURL = '';
+        } else {
+          const cmd = luma.videoCommand(id);
+          if (cmd === -1) this.controller.pause();
+          else if (cmd === -2) {
+            if (this.playback === 3) this.controller.setCurrentTime(0);
+            this.controller.start();
+          } else if (cmd >= 0) this.controller.setCurrentTime(cmd / 1000);
+        }
+      }
       if (luma.takeImageRequest(id)) this.chooseImage(id);
       const wait = luma.delay(id);
       if (wait >= 0 && wait <= 16) this.dirty = true;
@@ -216,18 +270,18 @@ struct Index {
       case TouchType.Move: phase = 1; break;
       case TouchType.Up: phase = 2; break;
       case TouchType.Cancel:
-        if (this.finger >= 0) {
-          this.events.push({ phase: 3, id: this.finger, x: 0, y: 0 });
-          this.finger = -1;
-          this.requestFrame(false);
-        }
+        this.fingers.forEach((finger: number) => {
+          this.events.push({ phase: 3, id: finger, x: 0, y: 0 });
+        });
+        this.fingers.clear();
+        this.requestFrame(false);
         return;
       default: return;
     }
     for (const p of event.changedTouches) {
-      if (phase === 0 && this.finger < 0) this.finger = p.id;
-      if (this.finger !== p.id) continue;
-      if (phase === 2) this.finger = -1;
+      if (phase === 0) this.fingers.add(p.id);
+      if (!this.fingers.has(p.id)) continue;
+      if (phase === 2) this.fingers.delete(p.id);
       const sample: PointerSample = {
         phase: phase, id: p.id, x: p.x * this.density, y: p.y * this.density
       };
@@ -280,6 +334,21 @@ struct Index {
 
   build() {
     Stack() {
+      if (this.videoURL) {
+        Column() {
+          Video({ src: this.videoURL, controller: this.controller })
+            .autoPlay(true).controls(false).objectFit(ImageFit.Contain)
+            .onPrepared((event) => { this.mediaDuration = event.duration; })
+            .onStart(() => this.reportVideo(1, this.mediaTime))
+            .onUpdate((event) => this.reportVideo(this.playback, event.time))
+            .onPause(() => this.reportVideo(2, this.mediaTime))
+            .onSeeked((event) => this.reportVideo(this.playback, event.time))
+            .onFinish(() => this.reportVideo(3, this.mediaDuration))
+            .onError(() => this.reportVideo(4, 0))
+            .layoutWeight(1).width('100%')
+        }.width('100%').height('100%').backgroundColor('#000000')
+          .padding({ left: this.videoLeft, top: this.videoTop, bottom: this.videoBottom })
+      }
       if (this.pixels !== undefined) {
         Image(this.pixels).syncLoad(true).width('100%').height('100%').objectFit(ImageFit.Fill)
           .onComplete(() => this.revealPage())
@@ -287,6 +356,7 @@ struct Index {
       } else {
         Image($r('app.media.app_icon')).syncLoad(true).width(80).height(80)
       }
+
     }
     .backgroundColor(this.dark ? '#262624' : $r('app.color.launch'))
     .width('100%').height('100%')
@@ -303,7 +373,7 @@ struct Index {
       this.scheduled = false;
       this.back = undefined;
       this.events = [];
-      this.finger = -1;
+      this.fingers.clear();
       this.insetsDirty = true;
       this.requestFrame();
     })

@@ -7,6 +7,7 @@ let package = Package(
     products: [.library(name: "LumaUI", targets: ["LumaUI"])],
     targets: [
         .binaryTarget(name: "LumaCore", path: "LumaCore.xcframework"),
-        .target(name: "LumaUI", dependencies: ["LumaCore"], resources: [.copy("OFL.txt")])
+        .target(name: "LumaUI", dependencies: ["LumaCore"], resources: [.copy("OFL.txt")],
+                linkerSettings: [.linkedFramework("Security")])
     ]
 )

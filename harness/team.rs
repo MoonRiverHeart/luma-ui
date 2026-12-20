@@ -1,6 +1,6 @@
 //! A bounded team run. The leader assigns one deliverable per member. Each
 //! round sees the same board snapshot, never the result of a racing peer.
-use crate::{
+use super::{
     cloud::Provider,
     session::{limit, split_answer},
 };

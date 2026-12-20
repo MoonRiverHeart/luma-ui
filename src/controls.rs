@@ -162,7 +162,7 @@ impl SliderTrack {
             return;
         }
         let x = r.x + self.radius + self.travel * fraction.clamp(0., 1.);
-        let half = self.radius.min(3.);
+        let half = self.radius.min(3. + (emphasis - 1.).max(0.) * 0.5);
         let track = Rect::new(r.x, r.cy() - half, r.w, 2. * half);
         p.rounded(track, half, t.soft);
         p.rounded(
@@ -174,7 +174,7 @@ impl SliderTrack {
             t.accent,
         );
         let radius = (self.radius + emphasis).min(r.h / 2.);
-        p.circle(x, r.cy(), radius, mix(t.accent, t.hover, emphasis));
+        p.circle(x, r.cy(), radius, mix(t.accent, t.hover, emphasis.min(1.)));
         p.circle(x, r.cy(), self.radius * 0.72, t.surface);
     }
 }

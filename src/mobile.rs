@@ -33,6 +33,13 @@ impl MobileSurface {
         }
     }
 
+    pub fn motion_mode(&self) -> crate::MotionMode {
+        self.context.motion_mode()
+    }
+    pub fn set_motion_mode(&mut self, mode: crate::MotionMode) {
+        self.context.set_motion_mode(mode);
+        self.wake = Some(Duration::ZERO);
+    }
     pub fn style(&self) -> crate::Style {
         self.context.style()
     }
@@ -74,9 +81,11 @@ impl MobileSurface {
     pub fn suspend(&mut self) {
         // Discard clicks queued for the old layout, retaining cached fonts.
         self.context.input = Default::default();
+        let mode = self.context.motion_mode();
         let interval = self.context.motion.interval;
         self.context.motion = Default::default();
         self.context.set_frame_interval(interval);
+        self.context.set_motion_mode(mode);
         self.pixels = None;
         if let Some(scene) = &mut self.scene {
             **scene = Default::default();

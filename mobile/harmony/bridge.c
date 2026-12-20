@@ -4,6 +4,58 @@
 #include <string.h>
 #include "luma.h"
 
+#include <ohaudio/native_audiorenderer.h>
+#include <ohaudio/native_audiostreambuilder.h>
+
+// Ownership stays on the ArkUI thread. The renderer callback carries only
+// the view ID and never dereferences the linked list or the pixel buffer.
+typedef struct Audio {
+    uint32_t view;
+    OH_AudioRenderer *stream;
+    struct Audio *next;
+} Audio;
+static _Thread_local Audio *outputs;
+
+static OH_AudioData_Callback_Result write_audio(OH_AudioRenderer *stream, void *user,
+                                                void *pcm, int32_t bytes) {
+    if (!pcm || bytes <= 0 || bytes % 2) return AUDIO_DATA_CALLBACK_RESULT_INVALID;
+    luma_audio_read((uint32_t)(uintptr_t)user, pcm, bytes / 2);
+    return AUDIO_DATA_CALLBACK_RESULT_VALID;
+}
+
+static void sync_audio(uint32_t view, int playing) {
+    Audio **slot = &outputs;
+    while (*slot && (*slot)->view != view) slot = &(*slot)->next;
+    if (*slot) {
+        if (!playing) {
+            Audio *out = *slot;
+            *slot = out->next;
+            OH_AudioRenderer_Stop(out->stream);
+            OH_AudioRenderer_Release(out->stream);
+            free(out);
+        }
+        return;
+    }
+    if (!playing) return;
+    OH_AudioStreamBuilder *b = NULL;
+    Audio *out = calloc(1, sizeof(*out));
+    if (out && !OH_AudioStreamBuilder_Create(&b, AUDIOSTREAM_TYPE_RENDERER)
+        && !OH_AudioStreamBuilder_SetSamplingRate(b, 32000)
+        && !OH_AudioStreamBuilder_SetChannelCount(b, 1)
+        && !OH_AudioStreamBuilder_SetSampleFormat(b, AUDIOSTREAM_SAMPLE_S16LE)
+        && !OH_AudioStreamBuilder_SetRendererWriteDataCallback(b, write_audio, (void *)(uintptr_t)view)
+        && !OH_AudioStreamBuilder_GenerateRenderer(b, &out->stream)
+        && !OH_AudioRenderer_Start(out->stream)) {
+        out->view = view;
+        *slot = out;
+    } else {
+        if (out && out->stream) OH_AudioRenderer_Release(out->stream);
+        free(out);
+        luma_audio_failed(view);
+    }
+    if (b) OH_AudioStreamBuilder_Destroy(b);
+}
+
 static int arguments(napi_env env, napi_callback_info info, size_t count, size_t ids,
                      uint32_t *integers, double *values) {
     napi_value argv[5];
@@ -29,13 +81,19 @@ static napi_value create(napi_env env, napi_callback_info info) {
 
 static napi_value destroy(napi_env env, napi_callback_info info) {
     uint32_t view;
-    if (arguments(env, info, 1, 1, &view, NULL)) luma_destroy(view);
+    if (arguments(env, info, 1, 1, &view, NULL)) {
+        sync_audio(view, 0);
+        luma_destroy(view);
+    }
     return NULL;
 }
 
 static napi_value suspend_view(napi_env env, napi_callback_info info) {
     uint32_t view;
-    if (arguments(env, info, 1, 1, &view, NULL)) luma_suspend(view);
+    if (arguments(env, info, 1, 1, &view, NULL)) {
+        sync_audio(view, 0);
+        luma_suspend(view);
+    }
     return NULL;
 }
 
@@ -50,6 +108,52 @@ static napi_value safe_insets(napi_env env, napi_callback_info info) {
 static napi_value delay(napi_env env, napi_callback_info info) {
     uint32_t view;
     return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_delay(view) : -1);
+}
+
+static napi_value video_left(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    napi_value value;
+    double n = arguments(env, info, 1, 1, &view, NULL) ? luma_video_left(view) : 0;
+    return napi_create_double(env, n, &value) == napi_ok ? value : NULL;
+}
+
+static napi_value video_top(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    napi_value value;
+    double top = arguments(env, info, 1, 1, &view, NULL) ? luma_video_top(view) : 0;
+    return napi_create_double(env, top, &value) == napi_ok ? value : NULL;
+}
+
+static napi_value video_bottom(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    napi_value value;
+    double n = arguments(env, info, 1, 1, &view, NULL) ? luma_video_bottom(view) : 0;
+    return napi_create_double(env, n, &value) == napi_ok ? value : NULL;
+}
+
+static napi_value video_status(napi_env env, napi_callback_info info) {
+    uint32_t args[2];
+    double time[2];
+    if (arguments(env, info, 4, 2, args, time)) luma_video_status(args[0],time[0],time[1],args[1]);
+    return NULL;
+}
+
+static napi_value video_command(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_video_command(view) : -3);
+}
+
+static napi_value close_video(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_close_video(view) : 0);
+}
+
+static napi_value take_video(napi_env env, napi_callback_info info) {
+    char url[4096] = {0};
+    uint32_t view;
+    napi_value value;
+    if (arguments(env, info, 1, 1, &view, NULL)) luma_take_video(view, url, sizeof(url));
+    return napi_create_string_utf8(env, url, NAPI_AUTO_LENGTH, &value) == napi_ok ? value : NULL;
 }
 
 static napi_value take_image_request(napi_env env, napi_callback_info info) {
@@ -111,6 +215,7 @@ static void release_frame(napi_env env, Frame *f) {
 static void present_frame(napi_env env, napi_status status, void *data) {
     Frame *f = data;
     int32_t result = status == napi_ok ? f->result : -1;
+    if (result >= 0) sync_audio(f->view, luma_playing(f->view));
     napi_deferred done = f->done;
     release_frame(env, f);
     napi_resolve_deferred(env, done, number(env, result));
@@ -146,6 +251,13 @@ static napi_value init(napi_env env, napi_value exports) {
         {"destroy", 0, destroy, 0, 0, 0, napi_default, 0},
         {"suspend", 0, suspend_view, 0, 0, 0, napi_default, 0},
         {"safeInsets", 0, safe_insets, 0, 0, 0, napi_default, 0},
+        {"videoLeft", 0, video_left, 0, 0, 0, napi_default, 0},
+        {"videoTop", 0, video_top, 0, 0, 0, napi_default, 0},
+        {"videoStatus", 0, video_status, 0, 0, 0, napi_default, 0},
+        {"videoBottom", 0, video_bottom, 0, 0, 0, napi_default, 0},
+        {"videoCommand", 0, video_command, 0, 0, 0, napi_default, 0},
+        {"closeVideo", 0, close_video, 0, 0, 0, napi_default, 0},
+        {"takeVideo", 0, take_video, 0, 0, 0, napi_default, 0},
         {"takeImageRequest", 0, take_image_request, 0, 0, 0, napi_default, 0},
         {"loadImage", 0, load_image, 0, 0, 0, napi_default, 0},
         {"touch", 0, touch, 0, 0, 0, napi_default, 0},
@@ -155,3 +267,48 @@ static napi_value init(napi_env env, napi_value exports) {
     return napi_define_properties(env, exports, sizeof(props)/sizeof(props[0]), props) == napi_ok ? exports : NULL;
 }
 NAPI_MODULE(luma, init)
+
+// Asset Store operations run synchronously on the Rust account worker.
+#include <asset/asset_api.h>
+static uint8_t session_alias[] = "dev.luma.demo.bilibili";
+
+static Asset_Attr session_key(void) {
+    return (Asset_Attr){ .tag = ASSET_TAG_ALIAS,
+        .value.blob = { sizeof(session_alias) - 1, session_alias } };
+}
+
+int32_t luma_session_read(uint8_t *out, size_t capacity) {
+    Asset_Attr query[] = {
+        session_key(),
+        { .tag = ASSET_TAG_RETURN_TYPE, .value.u32 = ASSET_RETURN_ALL }
+    };
+    Asset_ResultSet set = {0};
+    int32_t status = OH_Asset_Query(query, 2, &set);
+    if (status == ASSET_NOT_FOUND) return 0;
+    if (status != ASSET_SUCCESS) return -1;
+    int32_t size = -1;
+    Asset_Attr *secret = set.count == 1 ? OH_Asset_ParseAttr(set.results, ASSET_TAG_SECRET) : NULL;
+    if (secret && secret->value.blob.size <= capacity) {
+        size = (int32_t)secret->value.blob.size;
+        memcpy(out, secret->value.blob.data, size);
+    }
+    OH_Asset_FreeResultSet(&set);
+    return size;
+}
+
+int32_t luma_session_write(const uint8_t *data, size_t len) {
+    Asset_Attr alias = session_key();
+    if (!len) {
+        int32_t status = OH_Asset_Remove(&alias, 1);
+        return status == ASSET_SUCCESS || status == ASSET_NOT_FOUND ? 0 : -1;
+    }
+    if (len > 2048) return -1;
+    Asset_Attr attrs[] = {
+        alias,
+        { .tag = ASSET_TAG_SECRET, .value.blob = { (uint32_t)len, (uint8_t *)data } },
+        { .tag = ASSET_TAG_ACCESSIBILITY, .value.u32 = ASSET_ACCESSIBILITY_DEVICE_UNLOCKED },
+        { .tag = ASSET_TAG_SYNC_TYPE, .value.u32 = ASSET_SYNC_TYPE_NEVER },
+        { .tag = ASSET_TAG_CONFLICT_RESOLUTION, .value.u32 = ASSET_CONFLICT_OVERWRITE }
+    };
+    return OH_Asset_Add(attrs, sizeof(attrs) / sizeof(attrs[0])) == ASSET_SUCCESS ? 0 : -1;
+}

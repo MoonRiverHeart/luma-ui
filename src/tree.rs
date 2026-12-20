@@ -411,6 +411,7 @@ impl<K> TreeRow<K> {
 
 impl Ui<'_> {
     /// 使用现有布局区域绘制可滚动的树。调用方按键提供标签并处理业务动作。
+    #[track_caller]
     pub fn tree<K: Copy + Eq + Hash, S: AsRef<str>>(
         &mut self,
         area: Rect,
@@ -422,13 +423,14 @@ impl Ui<'_> {
         });
         let theme = self.theme;
         let mut action = None;
-        for row in window.rows {
+        for mut row in window.rows {
+            row.rect = self.animate_rect((std::panic::Location::caller(), row.id), row.rect);
             let mut hot = false;
             let mut down = false;
             let mut body = row.rect;
             if row.branch {
                 let sign = row.disclosure();
-                if self.clickable(sign, |_, h, d| {
+                if self.clickable_at(sign, |_, h, d| {
                     hot = h;
                     down = d;
                 }) {
@@ -437,13 +439,32 @@ impl Ui<'_> {
                 body.x += sign.w;
                 body.w -= sign.w;
             }
-            if self.clickable(body, |_, h, d| {
+            if self.clickable_at(body, |_, h, d| {
                 hot |= h;
                 down |= d;
             }) {
                 action = tree.activate(row.id, false);
             }
-            let text = row.paint(&mut self.paint, theme, hot, down);
+            let (over, press) = self.react(crate::motion::Role::Row, body, hot, down, false);
+            let shift = if self.motion_mode() == crate::MotionMode::Expressive {
+                if !row.selected && over + press > 0. {
+                    self.paint.control(
+                        row.rect,
+                        5.,
+                        mix(theme.surface, theme.accent, over * 0.11 + press * 0.13),
+                    );
+                }
+                3. * over - press
+            } else {
+                0.
+            };
+            let mut text = if self.motion_mode() == crate::MotionMode::Expressive {
+                row.paint(&mut self.paint, theme, false, false)
+            } else {
+                row.paint(&mut self.paint, theme, hot, down)
+            };
+            text.x += shift;
+            text.w -= shift;
             if text.w > 0. {
                 self.paint
                     .text(text, label(row.id).as_ref(), Text::new(14., theme.text));

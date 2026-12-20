@@ -1,6 +1,6 @@
 use super::bench::Case::{self, *};
 use luma_ui::{
-    Color, Pixmap, Rect as R, Text, TimelineItem, Ui,
+    Pixmap, Rect as R, Text, TimelineItem, Ui,
     color_picker::{ColorPicker, PickerLayout, Rgba},
     dock::{Axis, Split, Tabs},
     grid::Grid,
@@ -11,28 +11,8 @@ use luma_ui::{
 };
 use std::{collections::HashMap, rc::Rc};
 
-pub const COUNT: usize = 1_000_000;
-const CLASSES: [(&str, Color); 6] = [
-    ("A", 0x699ac2),
-    ("B", 0x817fc4),
-    ("F", 0x4b9996),
-    ("G", 0xc79736),
-    ("K", 0xda8352),
-    ("M", 0xb65c72),
-];
-
-struct Star {
-    x: u16,
-    y: u16,
-    class: u8,
-    raw_magnitude: u16,
-}
-
-impl Star {
-    fn magnitude(&self) -> f32 {
-        self.raw_magnitude as f32 / 8192. + 1.
-    }
-}
+pub use super::stars::COUNT;
+use super::stars::{CLASSES, Star};
 
 pub struct Catalog {
     stars: Rc<Vec<Star>>,
@@ -59,19 +39,7 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn new() -> Self {
-        let mut seed = 314159u32;
-        let mut random = || {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            (seed >> 16) as u16
-        };
-        let stars = (0..COUNT)
-            .map(|_| Star {
-                x: random(),
-                y: random(),
-                class: (random() as usize % CLASSES.len()) as u8,
-                raw_magnitude: random(),
-            })
-            .collect();
+        let stars = super::stars::generate();
         Self::with_stars(Rc::new(stars))
     }
 
@@ -491,7 +459,9 @@ impl Catalog {
         let t = ui.theme;
         ui.paint.panel(r, t);
         let r = r.inset(18.);
-        let line = |y, h| R::new(r.x, r.y + y, r.w, h);
+        // Compress gaps on a small display, never the fixed-height RGBA editor.
+        let spacing = ((r.h - 269.) / 317.).clamp(0.86, 1.);
+        let line = |y, h| R::new(r.x, r.y + if y <= 317. { y * spacing } else { y }, r.w, h);
         ui.paint
             .text(line(0., 29.), "观测参数", ui.style().heading(19., t.text));
         ui.paint.text(
@@ -533,10 +503,11 @@ impl Catalog {
         let slider = self.exposure.field().layout(row.w).editors[0];
         ui.at(row, |ui| ui.property(&mut self.exposure));
         let next = at(Next, r.h - 44., 44.);
-        let notes = at(Multi, 495., r.h - 552.);
+        let notes_top = 317. * spacing + 170.;
+        let notes = at(Multi, notes_top, (r.h - notes_top - 52.).max(32.));
         self.hits[Inspector as usize] =
             R::new(row.x + slider.x, row.y + slider.y, slider.w, slider.h);
-        let picker = line(317., 162.);
+        let picker = line(317., PickerLayout::height(true));
         for (case, slider) in [Red, Green, Blue, Alpha]
             .into_iter()
             .zip(PickerLayout::new(picker).sliders)

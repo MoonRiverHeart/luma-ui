@@ -1,3 +1,22 @@
+# Luma UI v0.4.0
+
+2026-12-20
+
+### 统一的桌面和移动示例
+
+- 桌面端改用无标题栏窗口，原有示例合并为一个 `luma` 应用。解压后运行 `luma`，或用 `luma --demo video` 直接打开视频画布。原来指向 `gallery`、`atlas` 等独立程序的脚本需要更新。[桌面操作指南](https://github.com/MoonRiverHeart/luma-ui/blob/v0.4.0/docs/desktop.md)
+- 移动端新增底部和横屏侧边导航，保留系统状态栏。新增页面切换、按控件区分的高动效模式和鼠标拖选文字。
+
+### 视频画布和账号
+
+- 在[视频画布](https://github.com/MoonRiverHeart/luma-ui/blob/v0.4.0/README.md#视频画布)中拖动、缩放、按来源筛选，长按空白处临时查看标题。可切换深色模式、流动背景和阴影。
+- 点击封面，播放器从点击位置以正圆扩散至整个画布。返回时收回原位，窗口和导航保持不变。支持原生播放、进度控制与弹幕。桌面需另装 libmpv，当前播放范围为可访问的公开单段 MP4。
+- 扫码后默认记住本机登录，下次进入视频页自动验证。断网会保留登录记录。点 **账号 → 退出登录** 清除本机会话和个人列表。系统凭据库不可用时，账号页会提示仅本次登录有效。
+
+### 安装说明
+
+桌面包支持 Linux x86_64、Windows x86_64 和 macOS arm64。Android APK 使用临时测试签名，与旧版签名不一致时无法直接覆盖安装。iOS 提供模拟器应用、未签名真机 IPA 和开发包。OpenHarmony HAP 未签名，华为手机请用鸿蒙工程包配置签名。[移动端说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.4.0/mobile/README.md)
+
 # Luma UI v0.3.1
 
 2026-12-19

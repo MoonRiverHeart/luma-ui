@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import PhotosUI
 import LumaCore
 
@@ -8,11 +9,108 @@ public final class LumaView: UIView {
     private var wake: DispatchWorkItem?
     public var onDarkModeChange: ((Bool) -> Void)?
     private var dark = false
+    private var audio: AVAudioEngine?
+    private var player: AVPlayer?
+    private var movie: AVPlayerLayer?
+    private var playerURL = [CChar](repeating: 0, count: 4096)
+
+    private func reportVideo() {
+        guard let player, let item = player.currentItem else { return }
+        if item.status == .failed {
+            luma_video_status(handle, 0, 0, 4)
+            return
+        }
+        guard movie?.isReadyForDisplay == true else { return }
+        let t = player.currentTime().seconds
+        let duration = item.duration.seconds
+        guard t.isFinite, duration.isFinite else { return }
+        let paused = player.timeControlStatus == .paused
+        let state: Int32 = paused ? (t >= duration - 0.1 ? 3 : 2) : 1
+        luma_video_status(handle, t, duration, state)
+    }
+
+    private func syncPlayer() {
+        let top = CGFloat(luma_video_top(handle))
+        let bottom = CGFloat(luma_video_bottom(handle))
+        guard top > 0, let host = layer.superlayer, window != nil else {
+            removePlayer()
+            return
+        }
+        if player == nil {
+            guard luma_take_video(handle, &playerURL, 4096) > 0,
+                  let url = URL(string: String(cString: playerURL)) else { return }
+            let native = AVPlayer(url: url)
+            let video = AVPlayerLayer(player: native)
+            video.backgroundColor = UIColor.black.cgColor
+            video.videoGravity = .resizeAspect
+            host.insertSublayer(video, below: layer)
+            movie = video
+            player = native
+            native.play()
+        }
+        guard let player else { return }
+        let left = CGFloat(luma_video_left(handle))
+        let area = CGRect(x: left, y: top, width: max(0, bounds.width - left),
+                          height: max(0, bounds.height - top - bottom))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        movie?.frame = layer.convert(area, to: host)
+        CATransaction.commit()
+        let cmd = luma_video_command(handle)
+        if cmd == -2 {
+            if let item = player.currentItem, player.currentTime().seconds >= item.duration.seconds - 0.1 {
+                player.seek(to: .zero)
+            }
+            player.play()
+        } else if cmd == -1 {
+            player.pause()
+        } else if cmd >= 0 {
+            player.seek(to: CMTime(value: Int64(cmd), timescale: 1000)) { [weak self] _ in
+                DispatchQueue.main.async { self?.setNeedsDisplay() }
+            }
+        }
+        if cmd != -3 { setNeedsDisplay() }
+    }
+
+    private func removePlayer() {
+        player?.pause()
+        movie?.removeFromSuperlayer()
+        movie = nil
+        player = nil
+    }
+
+    private func syncAudio() {
+        guard luma_playing(handle) != 0 else {
+            audio?.stop()
+            audio = nil
+            return
+        }
+        guard audio == nil else { return }
+        let engine = AVAudioEngine()
+        let id = handle
+        let pcm = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 32000,
+                                channels: 1, interleaved: false)!
+        let source = AVAudioSourceNode(format: pcm) { _, _, count, buffers in
+            let buffer = UnsafeMutableAudioBufferListPointer(buffers)[0]
+            guard let bytes = buffer.mData, buffer.mDataByteSize >= count * 2 else { return -1 }
+            luma_audio_read(id, bytes.assumingMemoryBound(to: Int16.self), Int(count))
+            return noErr
+        }
+        engine.attach(source)
+        engine.connect(source, to: engine.mainMixerNode,
+                       format: AVAudioFormat(standardFormatWithSampleRate: 32000, channels: 1))
+        do {
+            try engine.start()
+            audio = engine
+        } catch {
+            luma_audio_failed(id)
+        }
+    }
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
-        isMultipleTouchEnabled = false
-        isOpaque = true
+        isMultipleTouchEnabled = true
+        isOpaque = false
         contentMode = .redraw
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(suspendView),
@@ -26,11 +124,16 @@ public final class LumaView: UIView {
 
     deinit {
         wake?.cancel()
+        audio?.stop()
+        movie?.removeFromSuperlayer()
         luma_destroy(handle)
     }
 
     @objc private func suspendView() {
+        removePlayer()
         wake?.cancel()
+        audio?.stop()
+        audio = nil
         luma_suspend(handle)
     }
 
@@ -65,6 +168,7 @@ public final class LumaView: UIView {
         let h = Int((bounds.height * scale).rounded())
         guard w > 0, h > 0, w <= 16384, h <= 16384 else { return }
         updateInsets(scale)
+        reportVideo()
         guard let ptr = luma_render(handle, UInt32(w), UInt32(h), Float(scale)) else { return }
         let isDark = ptr[0] < 128
         if dark != isDark {
@@ -81,9 +185,13 @@ public final class LumaView: UIView {
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: false,
                                   intent: .defaultIntent) else { return }
-        UIImage(cgImage: image, scale: scale, orientation: .up).draw(in: bounds)
+        UIImage(cgImage: image, scale: scale, orientation: .up).draw(in: bounds, blendMode: .copy, alpha: 1)
         if luma_take_image_request(handle) != 0 {
             DispatchQueue.main.async { [weak self] in self?.chooseImage() }
+        }
+        syncAudio()
+        if player != nil || luma_video_top(handle) > 0 {
+            DispatchQueue.main.async { [weak self] in self?.syncPlayer() }
         }
         let delay = luma_delay(handle)
         guard delay >= 0 else { return }
@@ -93,10 +201,13 @@ public final class LumaView: UIView {
     }
 
     private func send(_ touches: Set<UITouch>, phase: UInt32) {
-        guard let point = touches.first?.location(in: self) else { return }
-        let x = Float(point.x * contentScaleFactor)
-        let y = Float(point.y * contentScaleFactor)
-        if luma_touch(handle, phase, 0, x, y) != 0 { setNeedsDisplay() }
+        for touch in touches {
+            let point = touch.location(in: self)
+            let x = Float(point.x * contentScaleFactor)
+            let y = Float(point.y * contentScaleFactor)
+            let finger = UInt32(truncatingIfNeeded: ObjectIdentifier(touch).hashValue)
+            if luma_touch(handle, phase, finger, x, y) != 0 { setNeedsDisplay() }
+        }
     }
 
     public override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { send(t, phase: 0) }

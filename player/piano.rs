@@ -1,10 +1,9 @@
 //! A seekable synthetic piano for the six bundled public-domain scores.
 //! No soundfont or recorded samples. See assets/SOURCES.md for the editions.
 use midly::{MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
-use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use std::{f32::consts::TAU, sync::Arc, time::Duration};
 
-const RATE: u32 = 32_000;
+pub const RATE: u32 = 32_000;
 const TAIL: u32 = RATE * 9 / 10;
 
 struct Note {
@@ -125,23 +124,53 @@ impl Iterator for Piano {
     }
 }
 
-impl Source for Piano {
-    fn current_span_len(&self) -> Option<usize> {
-        None
+impl Piano {
+    pub fn duration(&self) -> Duration {
+        Duration::from_secs_f64(self.end as f64 / RATE as f64)
     }
-    fn channels(&self) -> ChannelCount {
-        ChannelCount::new(1).unwrap()
-    }
-    fn sample_rate(&self) -> SampleRate {
-        SampleRate::new(RATE).unwrap()
-    }
-    fn total_duration(&self) -> Option<Duration> {
-        Some(Duration::from_secs_f64(self.end as f64 / RATE as f64))
-    }
-    fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
+    pub fn seek(&mut self, pos: Duration) {
         self.frame = ((pos.as_secs_f64() * RATE as f64).round() as u32).min(self.end);
         self.first = 0;
         self.next = self.notes.partition_point(|n| n.start < self.frame);
-        Ok(())
     }
 }
+// Trim the louder scores to reduce jumps between solo and chordal passages.
+pub const GAINS: [f32; 6] = [1., 0.70, 0.64, 0.95, 0.70, 0.46];
+pub const PIECES: [(&str, &str, &str, &[u8]); 6] = [
+    (
+        "致爱丽丝",
+        "Ludwig van Beethoven",
+        "WoO 59",
+        include_bytes!("assets/931.mid"),
+    ),
+    (
+        "梦幻曲",
+        "Robert Schumann",
+        "Op. 15, No. 7",
+        include_bytes!("assets/504.mid"),
+    ),
+    (
+        "E 小调前奏曲",
+        "Frédéric Chopin",
+        "Op. 28, No. 4",
+        include_bytes!("assets/468.mid"),
+    ),
+    (
+        "C 大调前奏曲",
+        "Johann Sebastian Bach",
+        "BWV 846",
+        include_bytes!("assets/2206.mid"),
+    ),
+    (
+        "第一号阿拉伯风格曲",
+        "Claude Debussy",
+        "L. 66, No. 1",
+        include_bytes!("assets/1777.mid"),
+    ),
+    (
+        "枫叶拉格",
+        "Scott Joplin",
+        "1899",
+        include_bytes!("assets/23.mid"),
+    ),
+];

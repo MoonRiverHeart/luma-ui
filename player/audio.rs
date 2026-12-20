@@ -1,4 +1,4 @@
-use crate::piano::Piano;
+use super::piano::Piano;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 use std::{
     fs::File,
@@ -6,6 +6,28 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+
+use super::piano::RATE;
+use rodio::{ChannelCount, SampleRate, source::SeekError};
+
+impl Source for Piano {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> ChannelCount {
+        ChannelCount::new(1).unwrap()
+    }
+    fn sample_rate(&self) -> SampleRate {
+        SampleRate::new(RATE).unwrap()
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        Some(self.duration())
+    }
+    fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
+        self.seek(pos);
+        Ok(())
+    }
+}
 
 type Audio = Box<dyn Source + Send>;
 
@@ -61,47 +83,7 @@ impl Track {
 }
 
 fn scores() -> Vec<Track> {
-    // Trim the louder scores to reduce jumps between solo and chordal passages.
-    let gains = [1., 0.70, 0.64, 0.95, 0.70, 0.46];
-    let pieces: [(&str, &str, &str, &[u8]); 6] = [
-        (
-            "致爱丽丝",
-            "Ludwig van Beethoven",
-            "WoO 59",
-            include_bytes!("assets/931.mid"),
-        ),
-        (
-            "梦幻曲",
-            "Robert Schumann",
-            "Op. 15, No. 7",
-            include_bytes!("assets/504.mid"),
-        ),
-        (
-            "E 小调前奏曲",
-            "Frédéric Chopin",
-            "Op. 28, No. 4",
-            include_bytes!("assets/468.mid"),
-        ),
-        (
-            "C 大调前奏曲",
-            "Johann Sebastian Bach",
-            "BWV 846",
-            include_bytes!("assets/2206.mid"),
-        ),
-        (
-            "第一号阿拉伯风格曲",
-            "Claude Debussy",
-            "L. 66, No. 1",
-            include_bytes!("assets/1777.mid"),
-        ),
-        (
-            "枫叶拉格",
-            "Scott Joplin",
-            "1899",
-            include_bytes!("assets/23.mid"),
-        ),
-    ];
-    pieces
+    super::piano::PIECES
         .iter()
         .enumerate()
         .map(|(cover, &(title, artist, info, data))| {
@@ -113,7 +95,7 @@ fn scores() -> Vec<Track> {
                 info: format!("合成钢琴  ·  {info}"),
                 liked: false,
                 duration: piano.total_duration().map(|d| d.as_secs_f32()),
-                origin: Origin::Score(piano, gains[cover]),
+                origin: Origin::Score(piano, super::piano::GAINS[cover]),
             }
         })
         .collect()

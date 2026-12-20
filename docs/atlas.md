@@ -7,7 +7,7 @@
 ## 打开应用
 
 ```sh
-cargo run --locked --release --example atlas
+cargo run --locked --release -- --demo atlas
 ```
 
 应用在内存中生成 1,000,000 条模拟恒星记录。左侧有 10 个天区、1,000 个分区和 3 条观测记录。每区包含 1,000 颗星。选择天区或记录可跳转，滚轮和滚动条可以跨区浏览。星表和图集只为可见内容创建控件。右侧可以编辑观测员、笔记、标记、曝光和颜色。按 F6 切换 Paper 和 Classic。数据只保存在当前进程中。
@@ -21,10 +21,10 @@ cargo run --locked --release --example atlas
 从仓库根目录执行以下命令。使用 Release 构建，关闭调试器。将标准输出重定向为 CSV，终端仍会显示汇总和失败原因。
 
 ```sh
-cargo run --locked --release --example atlas -- --bench --check > render.csv
-cargo run --locked --release --example atlas -- --window-bench --check > window.csv
-cargo run --locked --release --example atlas -- --bench --size 1920x1080 --frames 300 --check > fhd.csv
-cargo run --locked --release --example atlas -- --bench --scale 2 --check > dense.csv
+cargo run --locked --release -- --bench --check > render.csv
+cargo run --locked --release -- --window-bench --check > window.csv
+cargo run --locked --release -- --bench --size 1920x1080 --frames 300 --check > fhd.csv
+cargo run --locked --release -- --bench --scale 2 --check > dense.csv
 ```
 
 Windows、Linux、macOS 的桌面构建都支持这两个模式。窗口模式需要图形会话。默认逻辑尺寸为 1280 × 840，最小 1120 × 800。窗口模式采用系统缩放，离屏模式可通过 `--scale` 指定 1 到 4 倍缩放。每项默认采样 120 帧。用 `--frames` 调整采样量。
@@ -75,9 +75,9 @@ Windows、Linux、macOS 的桌面构建都支持这两个模式。窗口模式�
 窗口测试各组均以系统缩放和逻辑窗口尺寸确定物理像素数。例如，2 倍缩放下的 1920 × 1080 窗口会提交 3840 × 2160 像素。对能复用上一帧的缓冲区，框架只转换变化区域。区域多于 64 个时，在 8 × 8 网格中分别合并，避免扫描整帧。优化前、后分别使用原版 Atlas 和增量渲染版本。报告中的窗口行包含区域合并，离屏模式不执行窗口提交。
 
 ```sh
-cargo build --locked --release --example atlas --features snapshot
-/usr/bin/time -f 'peak RSS %M KiB' target/release/examples/atlas --window-bench --size 1920x1080 --check
-/usr/bin/time -f 'peak RSS %M KiB' target/release/examples/atlas --bench --size 1920x1080 --scale 2 --check
+cargo build --locked --release --bin luma
+/usr/bin/time -f 'peak RSS %M KiB' target/release/luma --window-bench --size 1920x1080 --check
+/usr/bin/time -f 'peak RSS %M KiB' target/release/luma --bench --size 1920x1080 --scale 2 --check
 ```
 
 GitHub Actions 的 Linux 桌面打包任务会用 2560 × 1680 离屏模式运行 Atlas。任务摘要列出每项的 FPS、P95、最慢帧、超时帧及进程峰值 RSS。共享运行器上的超时会产生警告，操作无效或样本不完整会使任务失败。要对固定硬件执行逐帧硬性检查，请使用 `--check`。

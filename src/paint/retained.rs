@@ -81,7 +81,7 @@ pub(super) enum Op {
     Fill(Rect, f32, Color),
     Panel(Rect, f32, Color, Color),
     Disc(f32, f32, f32, Color),
-    Path(Box<Path>, Option<f32>, Color),
+    Path(Box<Path>, Option<f32>, Color, u8),
     Label(Rect, Label, Text),
     Image(Rect, Rect, Image),
 }
@@ -92,8 +92,8 @@ impl Op {
             Self::Fill(r, d, c) => p.rounded(*r, *d, *c),
             Self::Panel(r, d, edge, face) => p.framed(*r, *d, *edge, *face),
             Self::Disc(x, y, r, c) => p.circle(*x, *y, *r, *c),
-            Self::Path(path, Some(w), c) => p.stroke(path, *w, *c),
-            Self::Path(path, None, c) => p.path(path, *c),
+            Self::Path(path, Some(w), c, a) => p.stroke_alpha(path, *w, *c, *a),
+            Self::Path(path, None, c, _) => p.path(path, *c),
             Self::Label(r, value, t) => p.draw_layout(*r, *t, &value.0),
             Self::Image(area, uv, image) => {
                 let full = Patch {
@@ -193,7 +193,7 @@ impl Op {
             Self::Fill(r, ..) | Self::Panel(r, ..) => *r,
             Self::Label(_, value, _) => value.bounds(s),
             Self::Disc(x, y, r, _) => Rect::new(x - r, y - r, 2. * r, 2. * r),
-            Self::Path(path, width, _) => {
+            Self::Path(path, width, _, _) => {
                 let b = path.bounds();
                 Rect::new(b.left(), b.top(), b.width(), b.height())
                     .inset(-width.unwrap_or(0.).abs() * 0.5)
@@ -454,9 +454,9 @@ impl Scene {
 }
 
 impl Painter<'_> {
-    pub(crate) fn finish(&mut self) {
+    pub(crate) fn finish(&mut self, retain: bool) {
         if let Some(scene) = self.scene.take() {
-            scene.paint(self, true);
+            scene.paint(self, retain);
         }
         self.flush_clear();
     }
@@ -465,12 +465,15 @@ impl Painter<'_> {
     /// prefix and use immediate painting for the remainder of this frame.
     pub(super) fn immediate(&mut self) {
         if let Some(scene) = self.scene.take() {
+            let offset = std::mem::take(&mut self.offset);
             scene.paint(self, false);
+            self.offset = offset;
         }
         self.flush_clear();
     }
 
     pub(crate) fn record_image(&mut self, area: Rect, uv: Rect, pixels: &Arc<Pixmap>) {
+        let area = self.positioned(area);
         self.scene
             .as_mut()
             .unwrap()

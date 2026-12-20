@@ -600,6 +600,14 @@ impl Ui<'_> {
                 );
             },
         );
+        if self.motion_mode() == crate::MotionMode::Expressive && tabs.active().is_some() {
+            let r = self.animate_rect(("tab", response.id), tabs.cell(area, tabs.active));
+            self.paint.rounded(
+                Rect::new(r.x + 5., r.bottom() - 3., (r.w - 10.).max(0.), 2.),
+                1.,
+                t.accent,
+            );
+        }
         if response.ring
             && tabs.active().is_some()
             && let Some(path) = tabs.cell(area, tabs.active).inset(1.).rounded_path(

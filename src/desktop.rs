@@ -20,6 +20,7 @@ use winit::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+mod frame;
 #[cfg(feature = "screen-picker")]
 mod picker;
 
@@ -36,6 +37,15 @@ pub struct FrameTiming {
 /// Optional frame hooks for profiling or replaying input. Normal applications
 /// can continue to use [Window::run] with a closure.
 pub trait WindowApp {
+    /// Called on the main thread after drawing to position native child views.
+    fn native_views(&mut self, _window: &NativeWindow, _scale: f32) {}
+    /// Paint above both the main content and any frameless toolbar.
+    fn overlay(&mut self, _ui: &mut Ui) {}
+    /// Skip the toolbar when an overlay already covers it.
+    fn covers_toolbar(&self) -> bool {
+        false
+    }
+
     /// Opt in for interfaces that repeatedly draw similar frames.
     fn incremental(&self) -> bool {
         false
@@ -43,6 +53,8 @@ pub trait WindowApp {
     /// Called only for drawable frames, after resize coalescing.
     fn before_frame(&mut self, _context: &mut Context) {}
     fn draw(&mut self, ui: &mut Ui);
+    /// Navigation in the draggable region of a frameless window.
+    fn toolbar(&mut self, _ui: &mut Ui, _area: Rect) {}
     /// Return Break to close the event loop after the last measured frame.
     fn presented(&mut self, _timing: FrameTiming) -> std::ops::ControlFlow<()> {
         std::ops::ControlFlow::Continue(())
@@ -57,24 +69,41 @@ impl<F: FnMut(&mut Ui)> WindowApp for F {
 
 /// Single native window. Sizes are in logical pixels.
 pub struct Window {
+    size: [u32; 2],
     config: WindowAttributes,
     style: crate::Style,
+    motion_mode: crate::MotionMode,
     style_switch: bool,
+    layout_floor: [u32; 2],
 }
 
 impl Window {
     pub fn new(title: &str, [w, h]: [u32; 2]) -> Self {
         Self {
+            size: [w, h],
             config: NativeWindow::default_attributes()
                 .with_title(title)
                 .with_inner_size(LogicalSize::new(w, h)),
             style: crate::Style::default(),
+            motion_mode: crate::MotionMode::default(),
             style_switch: false,
+            layout_floor: [0; 2],
         }
+    }
+
+    pub fn with_motion_mode(mut self, mode: crate::MotionMode) -> Self {
+        self.motion_mode = mode;
+        self
     }
 
     pub fn with_style(mut self, style: crate::Style) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Replace the native title bar with the app toolbar and window controls.
+    pub fn frameless(mut self) -> Self {
+        self.config = self.config.with_decorations(false);
         self
     }
 
@@ -84,9 +113,43 @@ impl Window {
         self
     }
 
+    /// Scale a fixed desktop layout down to fit a smaller client area.
+    /// This is independent of the minimum size sent to the window manager.
+    pub fn fit_layout(mut self, size: [u32; 2]) -> Self {
+        self.layout_floor = size;
+        self
+    }
+
     pub fn min_size(mut self, [w, h]: [u32; 2]) -> Self {
         self.config = self.config.with_min_inner_size(LogicalSize::new(w, h));
         self
+    }
+
+    /// Render a single logical-size frame without creating a native window,
+    /// display connection or event loop. The caller owns the result.
+    pub fn render_once(self, view: impl FnOnce(&mut Ui)) -> Result<Pixmap> {
+        let [w, h] = self.size;
+        let mut buffer = None;
+        crate::resize_buffer(&mut buffer, w, h).ok_or("invalid frame dimensions")?;
+        let mut pixels = buffer.unwrap();
+        Context::default()
+            .with_style(self.style)
+            .with_motion_mode(self.motion_mode)
+            .render(&mut pixels, 1., view);
+        Ok(pixels)
+    }
+
+    /// Offscreen rendering with the same content area and toolbar as run_app.
+    pub fn render_app_once(self, app: &mut impl WindowApp) -> Result<Pixmap> {
+        let framed = !self.config.decorations;
+        self.render_once(|ui| {
+            if framed {
+                frame::draw(ui, app, false, 1.);
+            } else {
+                app.draw(ui);
+            }
+            app.overlay(ui);
+        })
     }
 
     /// The closure is called on demand. Change application state in response
@@ -100,11 +163,14 @@ impl Window {
         events.set_control_flow(ControlFlow::Wait);
         let mut app = App {
             config: self.config,
+            layout_floor: self.layout_floor,
             view,
             screen: None,
             #[cfg(feature = "screen-picker")]
             picker: None,
-            ui: Context::default().with_style(self.style),
+            ui: Context::default()
+                .with_style(self.style)
+                .with_motion_mode(self.motion_mode),
             style_switch: self.style_switch,
             mods: ModifiersState::empty(),
             error: None,
@@ -114,7 +180,27 @@ impl Window {
     }
 }
 
+fn layout_fit([w, h]: [f32; 2], [mw, mh]: [u32; 2]) -> f32 {
+    (w / mw.max(1) as f32)
+        .min(h / mh.max(1) as f32)
+        .clamp(0.125, 1.)
+}
+
+fn initial_size(request: [u32; 2], screen: [u32; 2], min: [u32; 2]) -> [u32; 2] {
+    // Leave a usable restore size even when the default size exceeds the
+    // compositor's workspace (common on HiDPI Linux laptops).
+    std::array::from_fn(|i| {
+        request[i]
+            .min(screen[i].saturating_mul(86) / 100)
+            .max(min[i])
+    })
+}
 struct Screen {
+    layout_floor: [u32; 2],
+    fit: f32,
+    #[cfg(feature = "clipboard")]
+    clipboard: Option<arboard::Clipboard>,
+    frame: Option<frame::Frame>,
     window: Rc<NativeWindow>,
     surface: Surface<Rc<NativeWindow>, Rc<NativeWindow>>,
     pixels: Option<Pixmap>,
@@ -130,12 +216,41 @@ struct Screen {
 }
 
 impl Screen {
-    fn open(events: &ActiveEventLoop, attrs: WindowAttributes) -> Result<Self> {
+    fn open(
+        events: &ActiveEventLoop,
+        mut attrs: WindowAttributes,
+        layout_floor: [u32; 2],
+    ) -> Result<Self> {
+        if layout_floor != [0; 2]
+            && let Some(request) = attrs.inner_size
+            && let Some(monitor) = events
+                .primary_monitor()
+                .or_else(|| events.available_monitors().next())
+        {
+            let dpi = monitor.scale_factor();
+            let display = monitor.size().to_logical::<u32>(dpi);
+            let initial = request.to_logical::<u32>(dpi);
+            let min = attrs
+                .min_inner_size
+                .map(|size| size.to_logical::<u32>(dpi))
+                .unwrap_or_default();
+            let [w, h] = initial_size(
+                [initial.width, initial.height],
+                [display.width, display.height],
+                [min.width, min.height],
+            );
+            attrs = attrs.with_inner_size(LogicalSize::new(w, h));
+        }
         let window = Rc::new(events.create_window(attrs)?);
         let context = softbuffer::Context::new(window.clone())?;
         let surface = Surface::new(&context, window.clone())?;
         window.request_redraw();
         Ok(Self {
+            layout_floor,
+            fit: 1.,
+            #[cfg(feature = "clipboard")]
+            clipboard: None,
+            frame: None,
             window,
             surface,
             pixels: None,
@@ -174,7 +289,20 @@ impl Screen {
             return Ok(Some(ControlFlow::WaitUntil(deadline)));
         }
 
-        let scale = w.scale_factor() as f32;
+        let native = w.scale_factor() as f32;
+        let fit = layout_fit(
+            [size.width as f32 / native, size.height as f32 / native],
+            self.layout_floor,
+        );
+        if fit != self.fit
+            && let Some(p) = &mut ui.input.pointer
+        {
+            for coord in p {
+                *coord *= self.fit / fit;
+            }
+        }
+        self.fit = fit;
+        let scale = native * fit;
         let bounds = Rect::new(
             0.,
             0.,
@@ -193,7 +321,9 @@ impl Screen {
         let layout = ui.motion.begin(bounds, start);
         // Limit raster work on dense displays only during interactive drags.
         // Layout and pointer coordinates always use the original scale.
-        let preview = scale >= 1.75 && layout.1.is_some();
+        let preview = scale >= 1.75
+            && layout.1.is_some()
+            && ui.motion_mode() != crate::MotionMode::Expressive;
         let step = if preview { 2 } else { 1 };
         let pixels = crate::resize_buffer(
             &mut self.pixels,
@@ -208,13 +338,39 @@ impl Screen {
         if retain {
             self.scene.get_or_insert_with(Default::default);
         }
+        let mut action = None;
         let again = ui.paint_frame(
             pixels,
             scale / step as f32,
             layout,
             self.scene.as_deref_mut(),
-            |ui| app.draw(ui),
+            |ui| {
+                if let Some(custom) = &mut self.frame {
+                    let maximized = w.is_maximized();
+                    custom.update(bounds, maximized, fit);
+                    action = frame::draw(ui, app, maximized, fit);
+                } else {
+                    app.draw(ui)
+                }
+                app.overlay(ui);
+            },
         );
+        app.native_views(w, scale);
+        match action {
+            Some(frame::Action::Close) => return Ok(None),
+            Some(frame::Action::Minimize) => w.set_minimized(true),
+            Some(frame::Action::Maximize) => w.set_maximized(!w.is_maximized()),
+            None => {}
+        }
+        #[cfg(feature = "clipboard")]
+        if let Some(text) = ui.take_copied_text() {
+            if self.clipboard.is_none() {
+                self.clipboard = arboard::Clipboard::new().ok();
+            }
+            if let Some(clipboard) = &mut self.clipboard {
+                let _ = clipboard.set_text(text);
+            }
+        }
         let rendered = Instant::now();
         // Leave the previous surface attached until a complete replacement is ready.
         if resized {
@@ -267,7 +423,10 @@ impl Screen {
             w.set_ime_allowed(self.ime);
         }
         if let Some(r) = ui.input.ime {
-            w.set_ime_cursor_area(LogicalPosition::new(r.x, r.y), LogicalSize::new(r.w, r.h));
+            w.set_ime_cursor_area(
+                LogicalPosition::new(r.x * fit, r.y * fit),
+                LogicalSize::new(r.w * fit, r.h * fit),
+            );
         }
         let cursor = match ui.input.hovered() {
             Some(Kind::Edit | Kind::Multiline | Kind::Text) => CursorIcon::Text,
@@ -275,9 +434,14 @@ impl Screen {
             Some(Kind::Button) => CursorIcon::Pointer,
             #[cfg(feature = "screen-picker")]
             Some(Kind::Eyedropper) => CursorIcon::Crosshair,
-            Some(Kind::Drag) => CursorIcon::Grab,
+            Some(Kind::Drag | Kind::Canvas) => CursorIcon::Grab,
             Some(Kind::Viewport) | None => CursorIcon::Default,
         };
+        let cursor = self
+            .frame
+            .as_ref()
+            .and_then(|f| ui.input.pointer.and_then(|p| f.edge(p)))
+            .map_or(cursor, frame::cursor);
         if self.cursor != cursor {
             w.set_cursor(cursor);
             self.cursor = cursor;
@@ -473,6 +637,7 @@ fn present_pixels(pixels: &Pixmap, frame: &mut [u32], stride: usize, preview: bo
 }
 
 struct App<F> {
+    layout_floor: [u32; 2],
     config: WindowAttributes,
     style_switch: bool,
     view: F,
@@ -504,8 +669,13 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
             self.ui.input.pick.portal = picker::use_portal(events);
         }
         if self.screen.is_none() {
-            match Screen::open(events, self.config.clone()) {
-                Ok(screen) => self.screen = Some(screen),
+            match Screen::open(events, self.config.clone(), self.layout_floor) {
+                Ok(mut screen) => {
+                    if !self.config.decorations {
+                        screen.frame = Some(frame::Frame::default());
+                    }
+                    self.screen = Some(screen);
+                }
                 Err(e) => {
                     self.error = Some(e);
                     events.exit();
@@ -572,19 +742,40 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
                 return;
             }
             DroppedFile(path) => Event::Drop(path),
+            PinchGesture { delta, .. } => Event::Zoom(delta as f32),
+            MouseWheel {
+                delta: MouseScrollDelta::PixelDelta(pos),
+                ..
+            } if self.ui.input.hovered() == Some(Kind::Canvas) && !self.mods.control_key() => {
+                let d = pos.to_logical::<f32>(window.scale_factor() * f64::from(screen.fit));
+                Event::Pan(d.x, d.y)
+            }
             MouseWheel { delta, .. } => Event::Scroll(match delta {
                 MouseScrollDelta::LineDelta(_, y) => y,
                 MouseScrollDelta::PixelDelta(pos) => {
-                    pos.to_logical::<f32>(window.scale_factor()).y / 40.
+                    pos.to_logical::<f32>(window.scale_factor() * f64::from(screen.fit))
+                        .y
+                        / 40.
                 }
             }),
             CursorMoved { position, .. } => {
-                let pos = position.to_logical::<f32>(window.scale_factor());
+                let pos = position.to_logical::<f32>(window.scale_factor() * f64::from(screen.fit));
+                // Edge hover changes do not necessarily invalidate any widget.
+                if let Some(custom) = &mut screen.frame {
+                    custom.moved(window, [pos.x, pos.y]);
+                    let new = custom.edge([pos.x, pos.y]);
+                    let old = self.ui.input.pointer.and_then(|p| custom.edge(p));
+                    if new != old {
+                        window.request_redraw();
+                    }
+                }
                 Event::Move(pos.x, pos.y)
             }
             CursorLeft { .. } => Event::Leave,
             Touch(touch) => {
-                let pos = touch.location.to_logical::<f32>(window.scale_factor());
+                let pos = touch
+                    .location
+                    .to_logical::<f32>(window.scale_factor() * f64::from(screen.fit));
                 Event::Touch {
                     id: touch.id,
                     phase: match touch.phase {
@@ -603,12 +794,30 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
                 ..
             } => {
                 if state.is_pressed() {
+                    if let Some(custom) = &mut screen.frame
+                        && let Some(p) = self.ui.input.pointer
+                        && custom.press(
+                            window,
+                            p,
+                            self.view.covers_toolbar() || self.ui.input.hovered().is_some(),
+                        )
+                    {
+                        return;
+                    }
                     Event::Down
                 } else {
+                    if let Some(frame) = &mut screen.frame {
+                        frame.release();
+                    }
                     Event::Up
                 }
             }
-            Focused(false) => Event::Blur,
+            Focused(false) => {
+                if let Some(frame) = &mut screen.frame {
+                    frame.release();
+                }
+                Event::Blur
+            }
             ModifiersChanged(mods) => {
                 self.mods = mods.state();
                 return;
@@ -648,6 +857,17 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
                     WKey::Named(NamedKey::End) => Event::Key(Key::End),
                     WKey::Named(NamedKey::Backspace) => Event::Key(Key::Backspace),
                     WKey::Named(NamedKey::Delete) => Event::Key(Key::Delete),
+                    WKey::Character(ref c)
+                        if shortcut
+                            && self.ui.input.ime.is_none()
+                            && matches!(c.as_str(), "+" | "=" | "-" | "_") =>
+                    {
+                        Event::Zoom(if matches!(c.as_str(), "+" | "=") {
+                            0.20
+                        } else {
+                            -0.20
+                        })
+                    }
                     WKey::Character(c) if shortcut && c.eq_ignore_ascii_case("a") => {
                         Event::Key(Key::SelectAll)
                     }
@@ -685,6 +905,20 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_monitor_has_room_to_maximize_and_restore() {
+        let initial = initial_size([1280, 876], [1280, 720], [720, 480]);
+        assert_eq!(initial, [1100, 619]);
+        assert_eq!(
+            initial_size([1280, 876], [2560, 1440], [720, 480]),
+            [1280, 876]
+        );
+        for [w, h] in [[720., 480.], [970., 536.], [1100., 619.], [1920., 1080.]] {
+            let scale = layout_fit([w, h], [1080, 764]);
+            assert!(scale <= 1. && w / scale >= 1079.99 && h / scale >= 763.99);
+        }
+    }
 
     #[test]
     fn animation_clock_resists_input_and_timer_drift() {
@@ -775,6 +1009,32 @@ mod tests {
                 0x010203, 0x010203, 0x040506, 0x010203, 0x010203, 0x040506, 0x070809, 0x070809,
                 0x0a0b0c
             ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod headless_tests {
+    use super::*;
+    #[test]
+    fn one_frame_needs_no_event_loop_and_ignores_recurring_wakes() {
+        let mut frames = 0;
+        let image = Window::new("headless", [120, 64])
+            .with_style(crate::Style::CLASSIC)
+            .render_once(|ui| {
+                frames += 1;
+                assert_eq!(ui.style(), crate::Style::CLASSIC);
+                assert_eq!(ui.bounds(), Rect::new(0., 0., 120., 64.));
+                ui.clear(0x103050);
+                ui.request_redraw();
+            })
+            .unwrap();
+        assert_eq!(frames, 1);
+        assert_eq!(&image.data()[..4], &[16, 48, 80, 255]);
+        assert!(
+            Window::new("no buffer", [0, 64])
+                .render_once(|_| panic!())
+                .is_err()
         );
     }
 }

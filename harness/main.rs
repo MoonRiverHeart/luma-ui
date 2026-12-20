@@ -1,4 +1,4 @@
-//! Luma Agent. Run with cargo run --features agent-harness --bin agent-harness.
+//! Luma Agent. Run with --demo agent.
 mod cloud;
 mod codex;
 mod icons;
@@ -10,11 +10,10 @@ mod team;
 mod tests;
 mod view;
 
-use luma_ui::{Context, Pixmap, Window};
+#[cfg(test)]
+use luma_ui::Pixmap;
 use session::{Engine, Identities, Session, Store, Turn, add_note, split_answer, update_doc};
 use std::{
-    env,
-    error::Error,
     io,
     path::PathBuf,
     sync::{
@@ -26,40 +25,8 @@ use std::{
     time::Instant,
 };
 
+#[cfg(test)]
 const SIZE: [u32; 2] = [1120, 748];
-const MIN: [u32; 2] = [852, 624];
-
-fn main() -> Result<(), Box<dyn Error>> {
-    let mut root = env::current_dir()?;
-    let mut snapshot = None;
-    let mut dark = false;
-    let mut args = env::args_os().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.to_str() {
-            Some("--snapshot") => snapshot = Some(args.next().ok_or("请提供 PNG 文件名")?),
-            Some("--dark") => dark = true,
-            Some("--workspace") => root = args.next().ok_or("请提供工作区路径")?.into(),
-            _ => {
-                return Err(
-                    "用法：agent-harness [--workspace 目录] [--dark] [--snapshot 文件.png]".into(),
-                );
-            }
-        }
-    }
-    let mut app = App::new(root)?;
-    app.dark = dark;
-    if let Some(path) = snapshot {
-        let mut image = Pixmap::new(SIZE[0], SIZE[1]).unwrap();
-        Context::default().render(&mut image, 1., |ui| app.show(ui));
-        image.save_png(path)?;
-        return Ok(());
-    }
-    Window::new("Luma Agent", SIZE)
-        .with_style_switch()
-        .min_size(MIN)
-        .run(move |ui| app.show(ui))
-}
-
 struct Job {
     started: Instant,
     approval: Option<mpsc::Sender<()>>,
@@ -162,7 +129,7 @@ struct View {
     clipboard: Option<arboard::Clipboard>,
 }
 
-struct App {
+pub struct App {
     root: PathBuf,
     store: Store,
     sessions: Vec<Session>, // active session first
@@ -175,11 +142,11 @@ struct App {
     job: Option<Job>,
     view: View,
     message: String,
-    dark: bool,
+    pub dark: bool,
 }
 
 impl App {
-    fn new(root: PathBuf) -> io::Result<Self> {
+    pub fn new(root: PathBuf) -> io::Result<Self> {
         let root = root.canonicalize()?;
         if !root.is_dir() {
             return Err(io::Error::other("请指定工作区文件夹"));

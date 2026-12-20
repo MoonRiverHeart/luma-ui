@@ -1,4 +1,4 @@
-use crate::catalog::Catalog;
+use super::catalog::Catalog;
 use luma_ui::{Context, Event, FrameTiming, Key};
 use std::time::{Duration, Instant};
 
@@ -213,7 +213,7 @@ impl Run {
             "{mode}  {}x{} px  {} records  {} controls  {WARM} warm-up actions each",
             size[0],
             size[1],
-            crate::catalog::COUNT,
+            super::catalog::COUNT,
             self.rows.len()
         );
         println!(

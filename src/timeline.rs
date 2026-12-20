@@ -55,6 +55,7 @@ pub struct TimelineResponse {
 impl Ui<'_> {
     /// Compact two-line node. Allocate 50 logical pixels with a one-pixel
     /// gap. First and last refer to the visible window of the timeline.
+    #[track_caller]
     pub fn timeline_item(
         &mut self,
         row: R,
@@ -63,22 +64,23 @@ impl Ui<'_> {
         last: bool,
     ) -> TimelineResponse {
         let t = self.theme;
+        let row = self.widget_rect(row);
         let active = item.selected;
         let dot = row.x + 12.;
         let center = row.y + 14.;
         let start = if first { center } else { row.y };
         let bottom = if last { center } else { row.bottom() + 1. };
         let mut hovered = false;
-        let clicked = self.clickable(row, |p, h, _| {
+        let clicked = self.row_action(row, |p, h, over, press| {
             hovered = h;
-            if active || h {
+            if active || over > 0. || press > 0. {
                 p.control(
                     R::new(row.x + 22., row.y, row.w - 22., row.h - 3.),
                     7.,
                     if active {
                         mix(t.background, t.accent, 0.15)
                     } else {
-                        t.soft
+                        mix(t.surface, t.soft, over)
                     },
                 );
             }
@@ -86,7 +88,7 @@ impl Ui<'_> {
             p.circle(
                 dot,
                 center,
-                if active { 4.5 } else { 3. },
+                (if active { 4.5 } else { 3. }) + over + press,
                 if active { t.accent } else { t.muted },
             );
             if !active {
@@ -116,6 +118,7 @@ impl Ui<'_> {
     /// Expanded timeline row, normally 74 logical pixels high. A marker
     /// fills the dot and colours the detail. The trailing action area is
     /// excluded from activation and returned for application controls.
+    #[track_caller]
     pub fn timeline_card(
         &mut self,
         row: R,
@@ -125,6 +128,7 @@ impl Ui<'_> {
         trailing: f32,
     ) -> (TimelineResponse, R) {
         let t = self.theme;
+        let row = self.widget_rect(row);
         let (x, y) = (row.x, row.y);
         let accent = marker.unwrap_or(t.accent);
         self.paint
@@ -138,17 +142,14 @@ impl Ui<'_> {
         let action = R::new(block.right() - width, block.y, width, block.h);
         let body = R::new(block.x, block.y, block.w - width, block.h);
         let mut hovered = false;
-        let clicked = self.clickable(body, |p, h, _| {
+        let clicked = self.row_action(body, |p, h, over, press| {
             hovered = h;
             p.rounded(
                 block,
                 p.style().panel_radius.unwrap_or(10.),
-                if h || item.selected {
-                    t.soft
-                } else {
-                    t.surface
-                },
+                mix(t.surface, t.soft, if item.selected { 1. } else { over }),
             );
+            let x = x + over * 3. - press * 1.5;
             let stamp = (body.w * 0.36).min(126.);
             p.text(
                 R::new(x + 48., y + 7., stamp - 1., 25.),

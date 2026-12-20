@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.widget.Toast;
+import android.widget.FrameLayout;
 import java.io.InputStream;
 import java.io.IOException;
 import android.os.Build;
@@ -41,8 +42,15 @@ public final class MainActivity extends Activity {
         surface.chooseImage = () -> startActivityForResult(
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("image/*"), 1);
-        setContentView(surface);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        root.addView(surface);
+        setContentView(root);
         configureBars();
+    }
+
+    @Override public void onBackPressed() {
+        if (!surface.backFromVideo()) super.onBackPressed();
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {

@@ -73,7 +73,7 @@ impl<'a> Transcript<'a> {
         &self,
         ui: &mut Ui,
         area: R,
-        view: &mut crate::View,
+        view: &mut super::super::View,
         action: &mut Action,
         show_copy: bool,
     ) {

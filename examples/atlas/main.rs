@@ -1,6 +1,7 @@
 //! A million-record desktop application and a per-control frame benchmark.
 mod bench;
 mod catalog;
+mod stars;
 
 use bench::{Case, Run};
 use catalog::Catalog;
@@ -17,10 +18,8 @@ const MIN: [u32; 2] = [1120, 800];
 
 #[derive(PartialEq, Clone, Copy)]
 enum Mode {
-    Interactive,
     Render,
     Window,
-    Snapshot,
 }
 struct Options {
     mode: Mode,
@@ -28,18 +27,16 @@ struct Options {
     scale: f32,
     frames: usize,
     check: bool,
-    path: String,
 }
 
 impl Options {
     fn parse() -> Result<Self, String> {
         let mut o = Self {
-            mode: Mode::Interactive,
+            mode: Mode::Render,
             size: [1280, 840],
             scale: 1.,
             frames: 120,
             check: false,
-            path: String::new(),
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -50,10 +47,6 @@ impl Options {
             match arg.as_str() {
                 "--bench" => o.mode = Mode::Render,
                 "--window-bench" => o.mode = Mode::Window,
-                "--snapshot" => {
-                    o.mode = Mode::Snapshot;
-                    o.path = value()?;
-                }
                 "--check" => o.check = true,
                 "--frames" => o.frames = value()?.parse().map_err(|_| "invalid frame count")?,
                 "--scale" => o.scale = value()?.parse().map_err(|_| "invalid scale")?,
@@ -67,7 +60,7 @@ impl Options {
                 }
                 "--help" | "-h" => {
                     println!(
-                        "atlas [--bench | --window-bench | --snapshot FILE] [--size 1280x840] [--scale 1] [--frames 120] [--check]\nUse --scale for offscreen rendering only. --check fails on any frame over 5 ms. Snapshot requires --features snapshot."
+                        "luma [--bench | --window-bench] [--size 1280x840] [--scale 1] [--frames 120] [--check]\nUse --scale for offscreen rendering only. --check fails on any frame over 5 ms."
                     );
                     std::process::exit(0);
                 }
@@ -83,17 +76,14 @@ impl Options {
         {
             return Err("expected 1..100000 frames, scale 1..4, at least 1120x800 logical and at most 8192 pixels per axis".into());
         }
-        if matches!(o.mode, Mode::Window | Mode::Interactive) && o.scale != 1. {
+        if o.mode == Mode::Window && o.scale != 1. {
             return Err("window scale is set by the desktop".into());
-        }
-        if o.check && !matches!(o.mode, Mode::Window | Mode::Render) {
-            return Err("use --check with --bench or --window-bench".into());
         }
         Ok(o)
     }
 }
 
-struct Atlas {
+pub struct Atlas {
     catalog: Catalog,
     saved: Option<(Catalog, Context)>,
     frames: usize,
@@ -106,7 +96,13 @@ struct Atlas {
 }
 
 impl Atlas {
-    fn new(frames: usize) -> Self {
+    pub fn running(&self) -> bool {
+        self.run.is_some() || self.start
+    }
+    pub fn set_dark(&mut self, dark: bool) {
+        self.catalog.dark = dark;
+    }
+    pub fn new(frames: usize) -> Self {
         Self {
             catalog: Catalog::new(),
             saved: None,
@@ -290,7 +286,8 @@ impl WindowApp for &mut Atlas {
         if self.start {
             self.start = false;
             // Isolate synthetic hover, focus, motion and editors as well as the data.
-            let fresh = Context::default().with_style(ctx.style());
+            let mut fresh = Context::default().with_style(ctx.style());
+            fresh.set_motion_mode(ctx.motion_mode());
             let replay = self.catalog.fresh_view();
             self.saved = Some((
                 std::mem::replace(&mut self.catalog, replay),
@@ -339,15 +336,13 @@ impl WindowApp for &mut Atlas {
     }
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+pub fn benchmark() -> Result<(), Box<dyn Error>> {
     let o = Options::parse()?;
     let mut app = Atlas::new(o.frames);
-    if matches!(o.mode, Mode::Render | Mode::Window) {
-        app.exit_on_finish = true;
-        app.run = Some(Run::new(o.frames, o.mode == Mode::Window));
-    }
+    app.exit_on_finish = true;
+    app.run = Some(Run::new(o.frames, o.mode == Mode::Window));
     match o.mode {
-        Mode::Render | Mode::Snapshot => {
+        Mode::Render => {
             let mut ctx = Context::default();
             let size = o.size.map(|d| (d as f32 * o.scale).round() as u32);
             let mut image = RetainedFrame::new(size[0], size[1]).ok_or("invalid canvas")?;
@@ -357,15 +352,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 view.before_frame(&mut ctx);
                 image.render(&mut ctx, o.scale, |ui| view.draw(ui));
                 let now = Instant::now();
-                if o.mode == Mode::Snapshot {
-                    #[cfg(feature = "snapshot")]
-                    {
-                        image.pixels().save_png(o.path)?;
-                        return Ok(());
-                    }
-                    #[cfg(not(feature = "snapshot"))]
-                    return Err("enable --features snapshot".into());
-                }
                 if view
                     .presented(FrameTiming {
                         render: now - start,
@@ -379,20 +365,18 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
-        _ => Window::new("Luma Atlas · 百万星表", o.size)
+        Mode::Window => Window::new("Luma Atlas · 百万星表", o.size)
             .min_size(MIN)
             .with_style_switch()
             .run_app(&mut app)?,
     }
-    if app.exit_on_finish {
-        let results = app.results.ok_or("benchmark interrupted")?;
-        results.print(app.last.unwrap().physical_size);
-        if results.invalid() > 0 {
-            return Err("invalid interaction samples".into());
-        }
-        if o.check && results.misses() > 0 {
-            return Err("200 FPS budget exceeded".into());
-        }
+    let results = app.results.ok_or("benchmark interrupted")?;
+    results.print(app.last.unwrap().physical_size);
+    if results.invalid() > 0 {
+        return Err("invalid interaction samples".into());
+    }
+    if o.check && results.misses() > 0 {
+        return Err("200 FPS budget exceeded".into());
     }
     Ok(())
 }

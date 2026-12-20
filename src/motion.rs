@@ -3,11 +3,17 @@ use crate::{Rect, Ui, mix};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+mod pages;
+mod physics;
+pub use physics::MotionMode;
+use physics::{Dynamics, Spring};
+
 pub(crate) const FRAME: Duration = Duration::from_millis(16);
 const SETTLE: Duration = Duration::from_millis(100);
 const ZOOM: Duration = Duration::from_millis(180);
 
 struct Tween {
+    spring: Spring,
     start: Instant,
     from: f32,
     to: f32,
@@ -32,9 +38,12 @@ pub(crate) struct Motion {
     pub animating: bool,
     pub bounds: Rect,
     zoom: Option<(Instant, f32, f32)>,
+    window: Option<[Spring; 2]>,
     settle: Option<Instant>,
-    controls: HashMap<[i32; 4], Control>,
-    reduce_motion: bool,
+    controls: HashMap<(Role, [i32; 4]), Control>,
+    mode: MotionMode,
+    dynamics: Dynamics,
+    pages: pages::Pages,
     values: Vec<Tween>,
     index: usize,
 }
@@ -56,10 +65,34 @@ impl Motion {
         let old = std::mem::replace(&mut self.bounds, bounds);
         let dx = old.w - bounds.w;
         let dy = old.h - bounds.h;
-        if old.w > 0. && (dx != 0. || dy != 0.) {
+        if self.mode == MotionMode::Expressive && old.w > 0. {
+            if dx != 0. || dy != 0. {
+                self.settle = Some(now + SETTLE);
+                if dx.abs().max(dy.abs()) >= 96. && self.window.is_none() {
+                    self.window = Some([Spring::new(old.w, now), Spring::new(old.h, now)]);
+                }
+            }
+            // One continuously retargeted viewport. A second resize must
+            // never restart interpolation at the previous *destination*.
+            if let Some(pair) = &mut self.window {
+                let active = pair[0].step(bounds.w, now, 28., 0.012)
+                    | pair[1].step(bounds.h, now, 28., 0.012);
+                if active {
+                    let w = pair[0].value;
+                    let h = pair[1].value;
+                    self.animating = true;
+                    return (
+                        Rect::new((bounds.w - w) * 0.5, (bounds.h - h) * 0.5, w, h),
+                        Some(self.interval()),
+                    );
+                }
+                self.window = None;
+            }
+        } else if old.w > 0. && (dx != 0. || dy != 0.) {
             // A drag follows the pointer exactly. A single large jump (maximize,
             // restore or snap) eases the content into place inside the new surface.
-            self.zoom = (dx.abs().max(dy.abs()) >= 96.).then_some((now, dx.min(28.), dy.min(28.)));
+            self.zoom = (self.mode != MotionMode::Reduced && dx.abs().max(dy.abs()) >= 96.)
+                .then_some((now, dx.min(28.), dy.min(28.)));
             self.settle = Some(now + SETTLE);
         }
         if let Some((start, dw, dh)) = self.zoom {
@@ -83,6 +116,7 @@ impl Motion {
         let now = self.now.unwrap();
         if self.values.len() == self.index {
             self.values.push(Tween {
+                spring: Spring::new(target, now),
                 start: now,
                 from: target,
                 to: target,
@@ -90,14 +124,21 @@ impl Motion {
         }
         let tween = &mut self.values[self.index];
         self.index += 1;
-        if duration.is_zero() {
+        if duration.is_zero() || self.mode == MotionMode::Reduced {
+            tween.spring = Spring::new(target, now);
             tween.from = target;
             tween.to = target;
             return (target, false);
         }
+        if self.mode == MotionMode::Expressive {
+            let omega = (5.4 / duration.as_secs_f32()).clamp(1., 80.);
+            let active = tween.spring.step(target, now, omega, 0.001);
+            return (tween.spring.value, active);
+        }
         let value = tween.sample(now, duration);
         if tween.to != target {
             *tween = Tween {
+                spring: Spring::new(value, now),
                 start: now,
                 from: value,
                 to: target,
@@ -106,22 +147,68 @@ impl Motion {
         (value, value != target)
     }
 
+    pub fn reset_page(&mut self) {
+        self.dynamics.reset();
+        self.values.clear();
+        self.controls.clear();
+        self.index = 0;
+    }
+
     pub fn end(&mut self) {
+        self.dynamics.end();
         self.values.truncate(self.index);
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Role {
+    Custom,
+    Button,
+    Row,
+    Slider,
+    Toggle,
+    Check,
+    Field,
+}
+impl Role {
+    fn response(self) -> (f32, f32, f32) {
+        // Hover frequency, contact frequency and optional tap impulse.
+        match self {
+            Self::Button => (32., 52., 1.85),
+            Self::Row => (25., 37., 1.1),
+            Self::Slider => (45., 62., 0.),
+            Self::Toggle => (30., 46., 1.15),
+            Self::Check => (36., 58., 0.95),
+            Self::Field => (22., 32., 0.),
+            Self::Custom => (42., 58., 0.),
+        }
+    }
+}
 struct Control {
+    springs: [Spring; 2],
     value: [f32; 2],
     goal: [f32; 2],
     time: Instant,
 }
 
 impl Ui<'_> {
+    /// Shared sample time for animations implemented by a custom control.
+    pub fn frame_time(&self) -> Instant {
+        self.motion.now.unwrap()
+    }
+
+    /// Discard transitions belonging to a replaced subtree. Call after drawing
+    /// shared chrome, just before the first widget of the new page.
+    pub fn reset_page_motion(&mut self) {
+        self.motion.values.truncate(self.motion.index);
+        self.motion.dynamics.reset();
+        self.motion.controls.clear();
+    }
+
     pub(crate) fn animate_control(&mut self, target: f32, ms: u64) -> f32 {
         self.animate(
             target,
-            if self.motion.reduce_motion {
+            if self.motion.mode == MotionMode::Reduced {
                 Duration::ZERO
             } else {
                 Duration::from_millis(ms)
@@ -131,7 +218,11 @@ impl Ui<'_> {
 
     /// Enable or disable built-in control transitions for this context.
     pub fn set_control_animations(&mut self, enabled: bool) {
-        self.motion.reduce_motion = !enabled;
+        self.set_motion_mode(if enabled {
+            MotionMode::Standard
+        } else {
+            MotionMode::Reduced
+        });
         if !enabled {
             self.motion.controls.clear();
         }
@@ -140,21 +231,61 @@ impl Ui<'_> {
     /// Smooth hover and press amounts for a clickable region. Key by
     /// geometry so changing the number of rows does not shift the animation.
     pub fn control_motion(&mut self, rect: Rect, (hover, press): (bool, bool)) -> (f32, f32) {
+        self.react(Role::Custom, rect, hover, press, false)
+    }
+
+    pub(crate) fn react(
+        &mut self,
+        role: Role,
+        rect: Rect,
+        hover: bool,
+        press: bool,
+        clicked: bool,
+    ) -> (f32, f32) {
         let goal = [u8::from(hover) as f32, u8::from(press) as f32];
-        if self.motion.reduce_motion {
+        if self.motion.mode == MotionMode::Reduced
+            || (self.motion.mode == MotionMode::Standard && role != Role::Custom)
+        {
             return (goal[0], goal[1]);
         }
         let now = self.motion.now.unwrap();
-        let key = [rect.x, rect.y, rect.w, rect.h].map(|x| x.round() as i32);
+        let key = if self.motion.mode == MotionMode::Expressive
+            && self.input.hits.last().is_some_and(|(r, _)| *r == rect)
+        {
+            // The registered widget can change position every frame.
+            [i32::MIN, self.input.hits.len() as i32, 0, 0]
+        } else {
+            [rect.x, rect.y, rect.w, rect.h].map(|x| x.round() as i32)
+        };
+        let key = (role, key);
         let controls = &mut self.motion.controls;
-        if !hover && !press && !controls.contains_key(&key) {
+        if !hover && !press && !clicked && !controls.contains_key(&key) {
             return (0., 0.);
         }
         let v = controls.entry(key).or_insert(Control {
+            springs: [Spring::new(0., now); 2],
             value: [0., 0.],
             goal: [0., 0.],
             time: now,
         });
+        if self.motion.mode == MotionMode::Expressive {
+            v.time = now;
+            let (rise, contact, impulse) = role.response();
+            let a = v.springs[0].step(goal[0], now, rise, 0.003);
+            let mut b = v.springs[1].step(goal[1], now, contact, 0.003);
+            if clicked && v.springs[1].value < 0.16 && impulse > 0. {
+                v.springs[1].push(contact * impulse);
+                b = true;
+            }
+            let result = (v.springs[0].value, v.springs[1].value);
+            if !a && !b && goal == [0., 0.] {
+                controls.remove(&key);
+            }
+            if a || b {
+                self.request_animation_frame();
+            }
+            return result;
+        }
         let elapsed = now.saturating_duration_since(v.time).as_secs_f32();
         v.time = now;
         for (i, target) in goal.into_iter().enumerate() {

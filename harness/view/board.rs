@@ -106,23 +106,23 @@ impl App {
         let w = area.w - 40.;
         ui.paint.rounded(area, 0., t.background);
         ui.paint
-            .rounded(R::new(area.x, 0., 1., area.h), 0., t.border);
-        icon(&mut ui.paint, Icon::Models, x + 9., 32., t.accent);
+            .rounded(R::new(area.x, area.y + 0., 1., area.h), 0., t.border);
+        icon(&mut ui.paint, Icon::Models, x + 9., area.y + 32., t.accent);
         ui.paint.text(
-            R::new(x + 29., 0., 155., 64.),
+            R::new(x + 29., area.y + 0., 155., 64.),
             "团队看板",
             Text::new(17., t.text).bold(),
         );
         if button(
             ui,
-            R::new(area.right() - 52., 15., 34., 34.),
+            R::new(area.right() - 52., area.y + 15., 34., 34.),
             Icon::Close,
             "",
             false,
         ) {
             *action = Action::Board;
         }
-        divider(ui, area.x, 63., area.w);
+        divider(ui, area.x, area.y + 63., area.w);
         let state = if turn.failed {
             "运行失败"
         } else if turn.cancelled {
@@ -145,18 +145,18 @@ impl App {
         };
         label(
             ui,
-            R::new(x, 76., 166., 28.),
+            R::new(x, area.y + 76., 166., 28.),
             &format!("组长  {lead}"),
             14.,
             t.text,
         );
         ui.paint.text(
-            R::new(x + w - 94., 76., 94., 28.),
+            R::new(x + w - 94., area.y + 76., 94., 28.),
             state,
             Text::new(13., color).bold().right(),
         );
-        progress(ui, R::new(x, 113., w, 48.), turn);
-        let tabs = R::new(x, 178., w, 36.);
+        progress(ui, R::new(x, area.y + 113., w, 48.), turn);
+        let tabs = R::new(x, area.y + 178., w, 36.);
         ui.paint
             .control(tabs, 10., mix(t.border, t.background, 0.4));
         for (i, name) in ["分工", "审查", "成果"].iter().enumerate() {
@@ -222,7 +222,7 @@ impl App {
             });
             lines.push((None, String::new()));
         }
-        let body = R::new(x, 232., w + 7., area.h - 307.);
+        let body = R::new(x, area.y + 232., w + 7., area.h - 307.);
         let cap = (body.h / 23.) as usize;
         ui.scroll_list(body, &mut self.view.board_top, lines.len(), cap);
         if lines.is_empty() {

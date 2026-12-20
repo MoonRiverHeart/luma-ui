@@ -1,3 +1,5 @@
+mod layers;
+pub use layers::CircularSprite;
 mod retained;
 mod spans;
 use crate::text::Fonts;
@@ -178,6 +180,7 @@ impl FontMetrics for BitmapMetrics<'_> {
 
 pub struct Painter<'a> {
     pub(crate) style: crate::Style,
+    pub(crate) offset: [f32; 2],
     pub(crate) target: &'a mut Pixmap,
     pub(crate) fonts: &'a mut Fonts,
     pub(crate) clear: Option<Color>,
@@ -198,6 +201,17 @@ impl Painter<'_> {
         }
     }
 
+    fn positioned(&self, r: Rect) -> Rect {
+        Rect {
+            x: r.x + self.offset[0],
+            y: r.y + self.offset[1],
+            ..r
+        }
+    }
+    fn translated_path(&self, path: &Path) -> Option<Path> {
+        path.clone()
+            .transform(Transform::from_translate(self.offset[0], self.offset[1]))
+    }
     pub fn style(&self) -> crate::Style {
         self.style
     }
@@ -215,6 +229,7 @@ impl Painter<'_> {
     }
 
     pub fn framed(&mut self, r: Rect, radius: f32, edge: Color, face: Color) {
+        let r = self.positioned(r);
         if let Some(scene) = &mut self.scene {
             scene.ops.push(Op::Panel(r, radius, edge, face));
             return;
@@ -225,9 +240,9 @@ impl Painter<'_> {
             .corners
             .fill(self.target, r, self.scale, radius, edge, true)
         {
-            self.rounded(r, radius, edge);
+            self.rounded_at(r, radius, edge);
         }
-        self.rounded(r.inset(1.), (radius - 1.).max(0.), face);
+        self.rounded_at(r.inset(1.), (radius - 1.).max(0.), face);
     }
 
     pub fn scale(&self) -> f32 {
@@ -243,10 +258,17 @@ impl Painter<'_> {
     }
 
     pub fn path(&mut self, path: &Path, color: Color) {
+        if self.offset == [0.; 2] {
+            self.path_at(path, color);
+        } else if let Some(path) = self.translated_path(path) {
+            self.path_at(&path, color);
+        }
+    }
+    fn path_at(&mut self, path: &Path, color: Color) {
         if let Some(scene) = &mut self.scene {
             scene
                 .ops
-                .push(Op::Path(Box::new(path.clone()), None, color));
+                .push(Op::Path(Box::new(path.clone()), None, color, 255));
             return;
         }
         self.flush_clear();
@@ -260,6 +282,9 @@ impl Painter<'_> {
     }
 
     pub fn rounded(&mut self, r: Rect, radius: f32, color: Color) {
+        self.rounded_at(self.positioned(r), radius, color)
+    }
+    fn rounded_at(&mut self, r: Rect, radius: f32, color: Color) {
         if let Some(scene) = &mut self.scene {
             if self.clear == Some(color)
                 && radius == 0.
@@ -299,11 +324,12 @@ impl Painter<'_> {
             return;
         }
         if let Some(path) = r.rounded_path(radius) {
-            self.path(&path, color);
+            self.path_at(&path, color);
         }
     }
 
     pub fn circle(&mut self, x: f32, y: f32, radius: f32, color: Color) {
+        let (x, y) = (x + self.offset[0], y + self.offset[1]);
         if let Some(scene) = &mut self.scene {
             scene.ops.push(Op::Disc(x, y, radius, color));
             return;
@@ -317,15 +343,25 @@ impl Painter<'_> {
             return;
         }
         if let Some(path) = PathBuilder::from_circle(x, y, radius) {
-            self.path(&path, color);
+            self.path_at(&path, color);
         }
     }
 
     pub fn stroke(&mut self, path: &Path, width: f32, color: Color) {
+        if self.offset == [0.; 2] {
+            self.stroke_alpha(path, width, color, 255);
+        } else if let Some(path) = self.translated_path(path) {
+            self.stroke_alpha(&path, width, color, 255);
+        }
+    }
+    pub(crate) fn stroke_alpha(&mut self, path: &Path, width: f32, color: Color, alpha: u8) {
+        if alpha == 0 {
+            return;
+        }
         if let Some(scene) = &mut self.scene {
             scene
                 .ops
-                .push(Op::Path(Box::new(path.clone()), Some(width), color));
+                .push(Op::Path(Box::new(path.clone()), Some(width), color, alpha));
             return;
         }
         self.flush_clear();
@@ -335,8 +371,10 @@ impl Painter<'_> {
             line_join: LineJoin::Round,
             ..Stroke::default()
         };
+        let mut ink = solid(color);
+        ink.set_color_rgba8((color >> 16) as u8, (color >> 8) as u8, color as u8, alpha);
         self.target
-            .stroke_path(path, &solid(color), &stroke, self.transform(), None);
+            .stroke_path(path, &ink, &stroke, self.transform(), None);
     }
 
     pub fn line(&mut self, points: &[(f32, f32)], width: f32, color: Color) {
@@ -377,7 +415,7 @@ impl Painter<'_> {
         {
             return self.image(area.x, area.y, pixels);
         }
-        Self::resample(self.target, area, s, pixels, uv, None);
+        Self::resample(self.target, self.positioned(area), s, pixels, uv, None);
     }
 
     pub(crate) fn resample(
@@ -498,6 +536,7 @@ impl Painter<'_> {
     }
 
     pub(crate) fn blit(&mut self, x: f32, y: f32, pixels: &Pixmap, opaque: bool) {
+        let (x, y) = (x + self.offset[0], y + self.offset[1]);
         self.immediate();
         // Native-size images need no sampling. Copy opaque pixels directly
         // and blend only translucent edges, using premultiplied RGBA.
@@ -561,7 +600,10 @@ impl Painter<'_> {
         self.text_at(rect, text, style, 0.);
     }
 
-    pub(crate) fn text_at(&mut self, clip: Rect, text: &str, style: Text, offset: f32) {
+    /// Draw a line with a horizontal offset in logical pixels. The clip
+    /// stays fixed as the text scrolls through it.
+    pub fn text_at(&mut self, clip: Rect, text: &str, style: Text, offset: f32) {
+        let clip = self.positioned(clip);
         if text.is_empty() || clip.w <= 0. || clip.h <= 0. {
             return;
         }

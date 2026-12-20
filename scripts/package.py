@@ -40,8 +40,7 @@ out = Path("target/artifacts")
 out.mkdir(parents=True, exist_ok=True)
 name = f"luma-ui-{version}"
 desktops = ["linux-x86_64", "windows-x86_64", "macos-arm64"]
-examples = ["counter", "activity", "workbench", "atlas"]
-programs = ["gallery", "player", "rgba", "agent-harness", *examples]
+programs = ["luma"]
 abis = ["arm64-v8a", "x86_64"]
 
 
@@ -102,7 +101,7 @@ if platform in desktops:
     with ZipFile(out / f"{name}-{platform}.zip", "w", ZIP_DEFLATED) as archive:
         for program in programs:
             binary = program + ext
-            directory = Path("target/release/examples" if program in examples else "target/release")
+            directory = Path("target/release")
             archive.write(directory / binary, f"{name}/{binary}")
         archive.write("docs/desktop.md", f"{name}/README.md")
         archive.write("player/assets/cover-prompt.txt", f"{name}/credits/cover-prompt.txt")

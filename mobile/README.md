@@ -1,16 +1,56 @@
 # 在移动端使用 Luma UI
 
-在风景首页点顶部 **Paper / Classic** 切换风格。右边的深色开关独立控制配色。自定义宿主可在构造 `MobileSurface` 前调用 `Context::with_style`，或在运行中调用 `MobileSurface::set_style` 并请求下一帧。[自定义风格示例](../README.md#切换风格)
+在任一页面点顶部 **Paper / Classic** 切换风格。右边的深色开关独立控制配色。自定义宿主可在构造 `MobileSurface` 前调用 `Context::with_style`，或在运行中调用 `MobileSurface::set_style` 并请求下一帧。[自定义风格示例](../README.md#切换风格)
 
 Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的普通 Rust 字段和控件，再运行对应平台的构建脚本。原生视图只负责传递触摸、提供可用区域、显示像素和安排重绘。构建脚本从仓库根目录执行，使用稳定版 Rust、Bash 和 Cargo 默认的 `target` 目录。
 
-按顶部 **RGBA** 打开[颜色预览](../demo/rgba/preview.rs)。拖动四条滑轨或点选预设颜色，轻触棋盘格放置标记。横竖屏切换时保留原图位置，点 **风景** 可返回首页。小屏会优先显示拾色器和视口，空间允许时再显示合成色。手机示例尚未接入软键盘，手动输入 HEX 和通道数值可用桌面版。[操作说明和坐标示例](../README.md#在视口中预览-rgba-颜色)
+## 导航和示例
+
+点顶部 **高动效** 开启触摸反馈和弹簧动画。超窄屏可在「全部」页左上角切换。切页时只有内容区滑动，连续点导航可以直接切换目标。自定义宿主可调用 `MobileSurface::set_motion_mode(MotionMode::Reduced)` 关闭动效。
+
+导航栏在竖屏时固定于底部，宽横屏时固定于左侧。用「风景」「RGBA」「视频」「音乐」「星表」直接切换，点 **全部** 进入示例目录。在其他页面再次点 **全部** 就能返回示例目录。切换页面和旋转设备时保留当前应用内的编辑状态。进入后台会暂停音乐，释放大图和星表数据。
+
+| 示例 | 手机操作 |
+| --- | --- |
+| 风景 | 切换晨曦、黄昏、月夜，调整太阳高度和星光，随机生成风景 |
+| RGBA | 调色、切换适配模式、在视口标点、从系统相册选择图片取色 |
+| 视频 | 圆形视频画布、扫码登录、关注动态和近期点赞，点圆形封面在当前页面播放 |
+| 音乐 | 播放、暂停、切歌、拖进度、收藏和选曲。离开页面时暂停。内置[六首公版曲谱](../player/assets/SOURCES.md)，本地文件导入仅桌面提供 |
+| 星表 | 浏览与桌面 Atlas 相同的一百万条模拟记录，点星图选择最近的天体，滑动列表、定位、标记、切换网格 |
+| 工作台 | 在场景中点选星球，调整半径、倾角、材质、光环和线框 |
+| 时间线 | 选择任务阶段、折叠记录、拖动滚动条和切换强调色 |
+| 计数器 | 加一、减一或重置 |
+| Agent | 在内置的五个 Rust 示例文件中运行概览、行数统计和 `ui.button` 搜索。无需文件权限，不调用桌面命令或网络模型 |
+| 动效检测 | 选择复选框、开关或分段控件，点「检测一次」比较逐帧 RGBA 像素。显示重绘次数、变化次数和相邻变化最长间隔，不代表屏幕物理帧率 |
+
+控件入口为 `ui.navigation_bar(rect, labels, selected, icon)`，返回本次点按的索引，重复点按选中项也会返回。导航和页面状态由 [App](src/app.rs) 管理。[布局和图标](src/nav.rs) 使用当前风格和主题。替换页面时在共享导航后调用 `ui.reset_page_motion()`，避免把旧控件的过渡套到新页面。
+
+### 视频与手势
+
+单指拖动，双指在目标附近捏合，点 **总览** 进入分区。视频按来源交错排布，蓝色为推荐，橙色为热门，玫红为喜欢，青绿色为关注。上下控件固定，移动中的圆圈会避开它们。点来源筛选，再点取消。长按空白处临时查看文字。点 **设置** 调整光影、阴影和四个拖动方向的来源偏好。点选封面后，播放器从触点向外以正圆展开，铺满视频画布。系统状态栏、顶部工具栏和底部或侧边导航保持可见。点 **返回** 收回到原触点。Android 和鸿蒙也可以使用系统返回。详见[视频画布](../README.md#视频画布)。
+
+扫码期间可以切换到哔哩哔哩确认，回到应用后继续登录。下次启动进入视频页时自动恢复有效会话。Android 使用 Android Keystore 管理密钥，以 AES-GCM 加密会话并将密文放在应用的免备份目录。iOS 使用钥匙串，鸿蒙使用资产存储服务。点 **账号 → 退出登录** 删除本机登录记录和个人列表。
+
+Android 使用 VideoView / MediaPlayer，iOS 使用 AVPlayerLayer，鸿蒙使用 ArkUI Video。原生视频层在 Rust 绘制的透明区域下方。Rust 统一处理返回按钮、进度、播放状态和弹幕。Android 和鸿蒙需要网络权限。
+
+1. 每根手指的稳定 ID、物理屏幕坐标和阶段传给 `luma_touch`。绘制完成后调用 `luma_take_video`，用至少 4096 字节的缓冲接收一次性 HTTPS 媒体地址。
+2. `luma_video_left`、`luma_video_top` 和 `luma_video_bottom` 分别是播放器距窗口左、上、下边缘的距离（逻辑像素）。右边缘与窗口对齐。上边距为零时释放原生视频层。
+3. 调用 `luma_video_status` 回报以秒计的播放位置、时长及状态。通过 `luma_video_command` 读取操作。返回非负值时定位到对应的毫秒位置，负值定义见 [C 接口](include/luma.h)。
+4. 系统返回时调用 `luma_close_video` 并重绘。挂起和关闭时停止播放并释放解码器。
+
+### 颜色预览
+
+按导航栏的 **RGBA** 打开[颜色预览](../demo/rgba/preview.rs)。拖动四条滑轨或点选预设颜色，轻触棋盘格放置标记。横竖屏切换时保留原图位置，点 **风景** 可返回首页。小屏会优先显示拾色器和视口，空间允许时再显示合成色。手机示例尚未接入软键盘，手动输入 HEX 和通道数值可用桌面版。[操作说明和坐标示例](../README.md#在视口中预览-rgba-颜色)
 
 ### 从其他应用的截图取色
 
 在「RGBA」页点击「图片取色」，用系统选择器打开目标截图。拖动时放大镜会跟随手指，底部显示中心像素的 HEX 和 RGBA。松开后颜色写回调色板，点「取消」可保留原色。选择器只读取用户选中的图片，无需常驻录屏或悬浮窗。
 
 原生宿主在绘制后通过 `luma_take_image_request` 取出一次请求。图片解码成功后，在 UI 线程调用 `luma_image_buffer`，将预乘 Alpha 的 RGBA8 像素逐行写入返回的缓冲区，完成后重绘。返回空指针时停止写入。超大图片会在原生端缩小，取色值来自解码后的像素。Rust 端用 `Ui::image_eyedropper` 将手指位置映射到图片坐标。
+
+### 音频输出
+
+Android 使用 AudioTrack，iOS 使用 AVAudioEngine，鸿蒙使用 OHAudio。音频线程通过 `luma_audio_read` 读取 32 kHz 的单声道有符号 16 位 PCM，播放位置按已输出的样本推进。宿主通过 `luma_playing` 控制设备启停，无法初始化输出时调用 `luma_audio_failed`。音频回调与绘制分开，停止播放、挂起或销毁时释放设备。
 
 ## 直接下载应用包
 
@@ -61,7 +101,7 @@ if surface.touch(1, TouchPhase::End, 100., 118.) {
 
 ## Android
 
-[示例 Activity](android/src/dev/luma/demo/MainActivity.java) 使用[边到边布局](https://developer.android.com/develop/ui/views/layout/edge-to-edge)，保留透明状态栏，隐藏底部导航栏。从底部滑动可临时显示导航栏。`LumaView` 根据背景明暗切换系统图标颜色，并把可见系统栏和开孔的边距传给 Rust。
+[示例 Activity](android/src/dev/luma/demo/MainActivity.java) 使用[边到边布局](https://developer.android.com/develop/ui/views/layout/edge-to-edge)，保留透明状态栏，隐藏底部系统导航栏。从底部滑动可临时显示导航栏。`LumaView` 根据背景明暗切换系统图标颜色，并把可见系统栏和开孔的边距传给 Rust。
 
 需要 Android SDK Platform 36、Build Tools 36.0.0、NDK r27d、JDK 17 或更高版本和 zip。设置 `ANDROID_HOME` 指向 SDK。使用其他安装目录时可分别设置 `ANDROID_NDK_HOME`、`ANDROID_BUILD_TOOLS` 和 `ANDROID_PLATFORM_JAR`。
 

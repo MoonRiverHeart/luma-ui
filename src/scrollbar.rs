@@ -125,7 +125,7 @@ impl Scrollbars {
         for track in &self.tracks {
             let mut hover = false;
             // Register last so nearby rows don't take hover over the thumb.
-            ui.clickable(track.hit, |_, h, _| hover = h);
+            ui.clickable_at(track.hit, |_, h, _| hover = h);
             let active = self.drag.is_some_and(|d| d.hit == track.hit);
             let (over, down) = ui.control_motion(track.hit, (hover || active, active));
             track.paint(&mut ui.paint, t, over, down);

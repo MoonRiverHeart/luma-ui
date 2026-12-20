@@ -126,8 +126,8 @@ impl Ui<'_> {
     pub fn style_button(&mut self, rect: Rect) {
         let style = self.style();
         let t = self.theme;
-        if self.clickable(rect, |p, h, d| {
-            p.control(rect, 9., if h || d { t.border } else { t.soft });
+        if self.pressable(rect, |p, rect, h, d| {
+            p.control(rect, 9., crate::mix(t.soft, t.border, h.max(d)));
             let label = style.name();
             p.text(rect, label, Text::new(13., t.text).center());
         }) {

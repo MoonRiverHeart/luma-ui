@@ -2,13 +2,13 @@
 
 按 **F6** 切换纸墨和经典风格。纸墨在本地工具首页使用胶囊输入框，输入较长内容时会展开。已有会话、团队与执行器设置在切换时保留。下文的模型配置和团队流程截图展示 Classic 风格。
 
-用 Luma UI 构建的桌面任务和长对话应用。需稳定版 Rust、桌面系统字体和 C 编译工具链。应用通过可选特性构建，默认示例仍是 gallery。
+用 Luma UI 构建的桌面任务和长对话应用。需稳定版 Rust、桌面系统字体和 C 编译工具链。从统一应用顶部的 Agent 进入，也可以用下列命令直接打开。
 
 ```sh
-cargo run --locked --release --features agent-harness --bin agent-harness
+cargo run --locked --release -- --demo agent
 ```
 
-默认工作区为当前目录。点击左下角的文件夹选择目录，也可以把文件夹拖进窗口，或在启动命令末尾加 `-- --workspace 路径`。切换目录会切换会话列表和模型身份，并回到本地工具。加 `-- --dark` 使用深色外观。
+默认工作区为当前目录。点击左下角的文件夹选择目录，也可以把文件夹拖进窗口，或在启动命令末尾加 `--workspace 路径`。切换目录会切换会话列表和模型身份，并回到本地工具。加 `--dark` 使用深色外观。
 
 ## 先试一次任务
 
@@ -78,8 +78,8 @@ cargo run --locked --release --features agent-harness --bin agent-harness
 ## 验证
 
 ```sh
-cargo test --locked --features agent-harness --bin agent-harness
-cargo run --locked --features agent-harness --bin agent-harness -- --snapshot target/agent-harness.png
+cargo test --locked --bin luma agent::
+cargo run --locked -- --demo agent --snapshot target/agent-harness.png
 ```
 
 模型测试使用本地 HTTP 模拟服务和测试密钥。预览通过 Luma UI 离屏渲染，不需要图形桌面。

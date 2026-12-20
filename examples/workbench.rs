@@ -1,10 +1,9 @@
-//! cargo run --example workbench
-//! cargo run --example workbench --features snapshot -- --snapshot workbench.png
+//! Orbit study. Run with --demo workbench.
 #[path = "workbench/scene.rs"]
 mod scene;
 
 use luma_ui::{
-    Pixmap, Rect, Text, Theme, Ui, Window,
+    Pixmap, Rect, Text, Theme, Ui,
     color_picker::ColorPicker,
     dock::{Axis, Split, Tabs},
     inspector::{Property, Value},
@@ -13,6 +12,7 @@ use luma_ui::{
 };
 use scene::{MATERIALS, Planet};
 
+#[cfg(test)]
 const SIZE: [u32; 2] = [1280, 800];
 const THEME: Theme = Theme {
     background: scene::SKY,
@@ -78,7 +78,7 @@ impl Object {
     }
 }
 
-struct Workbench {
+pub struct Workbench {
     left: Split,
     right: Split,
     tabs: Tabs<bool>,
@@ -94,16 +94,7 @@ impl Default for Workbench {
     fn default() -> Self {
         let mut tree = Tree::default();
         let mut objects = Vec::new();
-        for (name, parent, xyz, radius, material) in [
-            ("Astra", None, [0., 0., 0.], 125., 0),
-            ("Lyra", Some(0), [143., 196., 4.], 26., 3),
-            ("Echo", Some(0), [238., -24., 9.], 13., 2),
-            ("Solis", None, [-190., 161., -20.], 46., 1),
-            ("Io", Some(3), [-106., 205., 12.], 10., 5),
-            ("Nysa", None, [140., -179., -8.], 49., 2),
-            ("Ember", Some(5), [220., -171., 24.], 9., 1),
-            ("Koru", None, [-159., -201., 0.], 23., 4),
-        ] {
+        for (name, parent, xyz, radius, material) in scene::OBJECTS {
             let id = objects.len();
             tree.insert(id, parent);
             tree.set_expanded(id, true);
@@ -146,7 +137,7 @@ fn section(ui: &mut Ui, text: &str) {
 }
 
 impl Workbench {
-    fn view(&mut self, ui: &mut Ui<'_>) {
+    pub fn view(&mut self, ui: &mut Ui<'_>) {
         ui.theme = if ui.style() == luma_ui::Style::CLASSIC {
             THEME
         } else {
@@ -165,7 +156,7 @@ impl Workbench {
         self.left.set_limits(192. / r.w, 0.30);
         let sides = ui.dock_split(main, &mut self.left);
         self.right
-            .set_limits(0.42, 1. - 252. / sides.second.w.max(1.));
+            .set_limits(0.42, 1. - 324. / sides.second.w.max(1.));
         let body = ui.dock_split(sides.second, &mut self.right);
         self.outliner(ui, sides.first);
         self.inspector(ui, body.second);
@@ -300,7 +291,13 @@ impl Workbench {
         let id = self.tree.selected().unwrap();
         let object = &mut self.objects[id];
         ui.at(r, |ui| {
-            ui.gap = if r.h < 660. { 5. } else { 10. };
+            ui.gap = if r.h < 600. {
+                2.
+            } else if r.h < 660. {
+                5.
+            } else {
+                10.
+            };
             section(ui, "INSPECTOR");
             let head = ui.take(46.);
             let patch = Rect::new(head.x, head.y + 2., 42., 42.);
@@ -423,24 +420,6 @@ impl Workbench {
             }
         }
     }
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut app = Workbench::default();
-    #[cfg(feature = "snapshot")]
-    if std::env::args().nth(1).as_deref() == Some("--snapshot") {
-        let path = std::env::args_os()
-            .nth(2)
-            .ok_or("--snapshot needs a PNG path")?;
-        let mut image = Pixmap::new(SIZE[0], SIZE[1]).unwrap();
-        luma_ui::Context::default().render(&mut image, 1., |ui| app.view(ui));
-        image.save_png(path)?;
-        return Ok(());
-    }
-    Window::new("Luma · Orbit study", SIZE)
-        .with_style_switch()
-        .min_size([960, 750])
-        .run(move |ui| app.view(ui))
 }
 
 #[cfg(test)]

@@ -1,15 +1,16 @@
 mod landscape;
 
 use landscape::{Landscape, Scene};
-#[cfg(any(feature = "snapshot", test))]
+#[cfg(test)]
 use luma_ui::Pixmap;
-use luma_ui::{Color, Painter, Rect, Text, Ui, Window};
+use luma_ui::{Color, Painter, Rect, Text, Ui};
 use tiny_skia::PathBuilder;
 
+#[cfg(test)]
 const SIZE: [u32; 2] = [1000, 664];
 
-struct Gallery {
-    dark: bool,
+pub struct Gallery {
+    pub dark: bool,
     title: String,
     palette: usize,
     height: f32,
@@ -35,7 +36,7 @@ impl Default for Gallery {
 }
 
 impl Gallery {
-    fn show(&mut self, ui: &mut Ui) {
+    pub fn show(&mut self, ui: &mut Ui) {
         let b = ui.content_bounds();
         ui.dark_mode(self.dark);
         let margin = (b.w * 0.032).clamp(20., 48.);
@@ -56,39 +57,17 @@ impl Gallery {
 
     fn header(&mut self, ui: &mut Ui, x: f32) {
         let t = ui.theme;
-        let w = ui.bounds().w;
+        let b = ui.content_bounds();
+        let y = b.y + 37.;
         let p = &mut ui.paint;
-        p.rounded(Rect::new(0., 0., w, 75.), 0., t.border);
-        p.rounded(Rect::new(0., 0., w, 74.), 0., t.surface);
-        p.control(Rect::new(x, 19., 36., 36.), 11., t.accent);
-        p.line(
-            &[(x + 8., 41.), (x + 16., 29.), (x + 25., 43.)],
-            3.4,
-            0xffffff,
-        );
-        p.line(
-            &[(x + 16., 43.), (x + 23., 33.), (x + 28., 41.)],
-            3.4,
-            luma_ui::mix(t.accent, 0xffffff, 0.72),
-        );
         p.text(
-            Rect::new(x + 48., 17., 108., 40.),
-            "Luma UI",
-            p.style().heading(23., t.text),
+            Rect::new(x, y - 20., 240., 40.),
+            "风景",
+            p.style().heading(25., t.text),
         );
-        p.rounded(Rect::new(x + 158., 25., 1., 24.), 0., t.border);
-        p.text(
-            Rect::new(x + 179., 17., 154., 40.),
-            "基础组件预览",
-            Text::new(16., t.muted),
-        );
-        let mx = w - x - 139.;
-        p.circle(mx, 37., 9., t.muted);
-        p.circle(mx + 3.7, 33.6, 8.4, t.surface);
-        p.line(&[(mx + 3., 30.), (mx + 3., 34.)], 1.4, t.muted);
-        p.line(&[(mx + 1., 32.), (mx + 5., 32.)], 1.4, t.muted);
-        ui.style_button(Rect::new(mx - 122., 20., 92., 34.));
-        ui.at(Rect::new(w - x - 118., 23., 118., 28.), |ui| {
+        let right = b.right() - (x - b.x);
+        ui.style_button(Rect::new(right - 232., y - 17., 92., 34.));
+        ui.at(Rect::new(right - 118., y - 14., 118., 28.), |ui| {
             ui.switch("深色模式", &mut self.dark);
         });
     }
@@ -267,23 +246,6 @@ fn dice(p: &mut Painter, x: f32, y: f32, c: Color) {
     for i in [-3.7, 0., 3.7] {
         p.circle(x + i, y + i, 1.25, c);
     }
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut gallery = Gallery::default();
-    #[cfg(feature = "snapshot")]
-    if let Some(file) = std::env::args().nth(1) {
-        let mut ctx = luma_ui::Context::default();
-        let mut pixels = Pixmap::new(SIZE[0] * 2, SIZE[1] * 2).unwrap();
-        gallery.dark = std::env::args().any(|s| s == "--dark");
-        ctx.render(&mut pixels, 2., |ui| gallery.show(ui));
-        pixels.save_png(file)?;
-        return Ok(());
-    }
-    Window::new("Luma UI", SIZE)
-        .with_style_switch()
-        .min_size([780, 600])
-        .run(|ui| gallery.show(ui))
 }
 
 #[cfg(test)]

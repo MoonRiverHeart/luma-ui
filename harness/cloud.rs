@@ -1,4 +1,4 @@
-use crate::session::{Identities, Identity};
+use super::session::{Identities, Identity};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -94,7 +94,15 @@ impl Provider {
 
     pub(super) fn request(&self, system: &str, prompt: &str) -> Result<String, String> {
         let uri = self.endpoint()?;
+        // Share the video client's TLS backend instead of linking two.
+        #[allow(deprecated)]
+        let tls = ureq::tls::TlsConfig::builder()
+            .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .build();
         let mut config = Agent::config_builder()
+            .tls_config(tls)
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_global(Some(Duration::from_secs(120)))
             .max_redirects(0);
@@ -155,7 +163,7 @@ pub(super) fn run(
     if let [model] = &team[..] {
         single(model.clone(), prompt, stop, step)
     } else {
-        crate::team::run(&team, prompt, stop, step, approval)
+        super::team::run(&team, prompt, stop, step, approval)
     }
 }
 

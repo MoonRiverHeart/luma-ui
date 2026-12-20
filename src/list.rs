@@ -88,17 +88,13 @@ impl Ui<'_> {
     ) -> bool {
         let t = self.theme;
         let collapsed = folded.contains(&key);
-        let clicked = self.clickable(row.inset(1.), |p, hover, _| {
+        let clicked = self.row_action(row.inset(1.), |p, _, over, press| {
             let background = if let Some(color) = style.highlight {
                 mix(t.surface, color, 0.22)
-            } else if style.selected || hover {
-                mix(
-                    t.surface,
-                    t.accent,
-                    if style.selected { 0.20 } else { 0.11 },
-                )
+            } else if style.selected {
+                mix(t.surface, t.accent, 0.20)
             } else {
-                t.soft
+                mix(t.soft, t.accent, 0.11 * over + 0.065 * press)
             };
             p.control(row.inset(1.), 5., background);
             if style.selected && p.style().control_radius.is_none() {
@@ -111,7 +107,9 @@ impl Ui<'_> {
                     Text::new(16., t.accent),
                 );
             }
+            p.offset[0] += 2.5 * over;
             label(p);
+            p.offset[0] = 0.;
         });
         if clicked && !folded.remove(&key) {
             folded.insert(key);

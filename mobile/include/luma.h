@@ -10,6 +10,24 @@ extern "C" {
 uint32_t luma_create(void);
 void luma_destroy(uint32_t view);
 void luma_suspend(uint32_t view);
+// The demo player outputs mono 32000 Hz PCM. Only audio_read and audio_failed
+// may run on an audio worker concurrently with rendering. Stop on suspend.
+int32_t luma_playing(uint32_t view);
+void luma_audio_failed(uint32_t view);
+void luma_audio_read(uint32_t view, int16_t *dst, size_t count);
+// Take a validated public HTTPS media URL. Supply at least 4096 bytes.
+// Returns the length excluding the trailing NUL, or zero when idle.
+size_t luma_take_video(uint32_t view, char* dst, size_t capacity);
+// Position native playback within the video canvas (logical pixels).
+// A top margin of zero removes the native video layer.
+float luma_video_left(uint32_t view);
+float luma_video_top(uint32_t view);
+float luma_video_bottom(uint32_t view);
+// Current time and duration in seconds. 1 playing, 2 paused, 3 ended, 4 failed.
+void luma_video_status(uint32_t view, double seconds, double duration, int32_t state);
+// -3 idle, -2 play, -1 pause, otherwise absolute seek in milliseconds.
+int32_t luma_video_command(uint32_t view);
+int32_t luma_close_video(uint32_t view);
 // Consume a request to open the system image picker. On success, fill all
 // width*height*4 premultiplied RGBA bytes before any further call on the view.
 int32_t luma_take_image_request(uint32_t view);

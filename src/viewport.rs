@@ -204,12 +204,14 @@ impl CachedImage {
 
 impl Ui<'_> {
     /// As [Self::image_viewport], retaining one resampled static image.
+    #[track_caller]
     pub fn cached_image_viewport(
         &mut self,
         area: Rect,
         image: &mut CachedImage,
         mode: ScaleMode,
     ) -> ViewportResponse {
+        let area = self.widget_rect(area);
         let response =
             self.viewport_input(area, [image.pixels.width(), image.pixels.height()], mode);
         if !response.view.extent.contains(&0) {
@@ -219,6 +221,7 @@ impl Ui<'_> {
     }
 
     /// 在居中的可见范围内用应用自己的绘制代码呈现内容。
+    #[track_caller]
     pub fn viewport(
         &mut self,
         area: Rect,
@@ -230,6 +233,7 @@ impl Ui<'_> {
     }
 
     /// Set the canvas colour directly to avoid painting the same background twice.
+    #[track_caller]
     pub fn viewport_with_background(
         &mut self,
         area: Rect,
@@ -238,6 +242,7 @@ impl Ui<'_> {
         background: crate::Color,
         draw: impl FnOnce(&mut Painter<'_>, Viewport),
     ) -> ViewportResponse {
+        let area = self.widget_rect(area);
         let response = self.viewport_input(area, source, mode);
         if !response.view.extent.contains(&0) {
             self.paint.rounded(area, 0., background);
@@ -277,6 +282,7 @@ impl Ui<'_> {
     }
 
     /// 使用原图尺寸计算宽高比，按可见 UV 范围采样图像。
+    #[track_caller]
     pub fn image_viewport(
         &mut self,
         area: Rect,

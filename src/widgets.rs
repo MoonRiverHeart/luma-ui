@@ -1,8 +1,9 @@
 use crate::{
     Color, Event, Key, Painter, Rect, Text, Ui,
     controls::{self, SliderTrack},
-    input::{Editor, Kind},
+    input::{Edit, Editor, Kind},
 };
+use crate::{MotionMode, mix, motion::Role};
 use std::ops::RangeInclusive;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
@@ -10,29 +11,37 @@ use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 pub struct EditResponse {
     pub changed: bool,
     pub focused: bool,
-    /// The user requested a copy of the selected field. The app owns the clipboard.
+    /// Selected UTF-8 byte range, ordered even during a backward drag.
+    pub selection: Option<(usize, usize)>,
+    /// The selected text is available via Ui::take_copied_text().
     pub copied: bool,
     /// Enter was pressed in this field. The value includes edits from the same frame.
     pub submitted: bool,
 }
 
 impl Ui<'_> {
+    #[track_caller]
     pub fn label(&mut self, label: &str) {
         self.text(label, Text::new(15., self.theme.text));
     }
 
+    #[track_caller]
     pub fn heading(&mut self, label: &str) {
         self.text(label, self.style().heading(21., self.theme.text));
     }
 
+    #[track_caller]
     pub fn text(&mut self, label: &str, style: Text) {
         let (w, h) = self.paint.measure_size(label, style);
         let rect = self.allocate(w.ceil() + 2., h.ceil().max(style.size + 8.));
+        let rect = self.widget_rect(rect);
         self.paint.text(rect, label, style);
     }
 
+    #[track_caller]
     pub fn separator(&mut self) {
         let rect = self.take(1.);
+        let rect = self.widget_rect(rect);
         self.paint.rounded(rect, 0., self.theme.border);
     }
 
@@ -45,7 +54,7 @@ impl Ui<'_> {
         }
     }
 
-    fn button_hit(&mut self, rect: Rect) -> crate::input::Response {
+    pub(crate) fn button_hit(&mut self, rect: Rect) -> crate::input::Response {
         let hit = self.input.register(rect, Kind::Button);
         self.input.redraw |= hit.clicked;
         if hit.ring {
@@ -54,22 +63,90 @@ impl Ui<'_> {
         hit
     }
 
+    fn button_face(&mut self, rect: Rect, hit: &crate::input::Response) -> (Rect, f32, f32) {
+        let over = hit.hover || hit.ring;
+        let down = hit.pressed && hit.hover;
+        if self.motion_mode() != MotionMode::Expressive {
+            let (h, d) = self.control_motion(rect, (over, down));
+            return (rect, h, d);
+        }
+        let (h, d) = self.react(Role::Button, rect, over, down, hit.clicked);
+        let mut face = rect.inset(d * 1.9);
+        face.y += 1.2 * d - 1.35 * h;
+        (face, h, d)
+    }
+
+    /// Custom push button. Pressing compresses its face, while its layout
+    /// slot and hit target remain stationary. Hover and pressure are 0..1.
+    #[track_caller]
+    pub fn pressable(
+        &mut self,
+        target: Rect,
+        draw: impl FnOnce(&mut Painter, Rect, f32, f32),
+    ) -> bool {
+        let r = self.widget_rect(target);
+        let hit = self.button_hit(r);
+        let (face, h, d) = self.button_face(r, &hit);
+        draw(&mut self.paint, face, h, d);
+        hit.clicked
+    }
+
+    /// A list row changes its local tint and content inset, never the
+    /// outline or the position of its neighbors.
+    pub fn row_action(&mut self, r: Rect, draw: impl FnOnce(&mut Painter, bool, f32, f32)) -> bool {
+        let hit = self.button_hit(r);
+        let (h, d) = self.react(
+            Role::Row,
+            r,
+            hit.hover || hit.ring,
+            hit.pressed,
+            hit.clicked,
+        );
+        draw(&mut self.paint, hit.hover, h, d);
+        hit.clicked
+    }
+
     /// Custom control with standard focus, hover and activation behavior.
+    #[track_caller]
     pub fn clickable(&mut self, rect: Rect, draw: impl FnOnce(&mut Painter, bool, bool)) -> bool {
+        let pos = self.widget_rect(rect);
+        // The closure owns its geometry. Translate its primitives and the
+        // corresponding hit target together, keeping their intrinsic size.
+        let moved = Rect {
+            x: pos.x,
+            y: pos.y,
+            ..rect
+        };
+        let hit = self.button_hit(moved);
+        self.paint.offset = [moved.x - rect.x, moved.y - rect.y];
+        draw(&mut self.paint, hit.hover, hit.pressed);
+        self.paint.offset = [0.; 2];
+        hit.clicked
+    }
+
+    /// Use the supplied geometry directly, e.g. after animate_rect or while dragging.
+    pub fn clickable_at(
+        &mut self,
+        rect: Rect,
+        draw: impl FnOnce(&mut Painter, bool, bool),
+    ) -> bool {
         let response = self.button_hit(rect);
         draw(&mut self.paint, response.hover, response.pressed);
         response.clicked
     }
 
+    #[track_caller]
     pub fn button(&mut self, label: &str) -> bool {
         self.button_impl(label, None)
     }
 
     /// The icon callback receives its center and foreground color.
+    #[track_caller]
     pub fn icon_button(&mut self, label: &str, icon: fn(&mut Painter, f32, f32, Color)) -> bool {
         self.button_impl(label, Some(icon))
     }
 
+    #[track_caller]
     fn button_impl(
         &mut self,
         label: &str,
@@ -80,8 +157,9 @@ impl Ui<'_> {
         let gap = if icon.is_some() { 27. } else { 0. };
         let width = self.paint.measure(label, text) + gap;
         let r = self.allocate(width + 40., 44.);
+        let r = self.widget_rect(r);
         let hit = self.button_hit(r);
-        let (hover, press) = self.control_motion(r, (hit.hover, hit.pressed && hit.hover));
+        let (r, hover, press) = self.button_face(r, &hit);
         let color = crate::mix(crate::mix(t.accent, t.hover, hover), t.pressed, press);
         self.paint.control(r, 10., color);
         if let Some(icon) = icon {
@@ -100,14 +178,17 @@ impl Ui<'_> {
         hit.clicked
     }
 
+    #[track_caller]
     pub fn checkbox(&mut self, label: &str, value: &mut bool) -> bool {
         self.toggle(label, value, false)
     }
 
+    #[track_caller]
     pub fn switch(&mut self, label: &str, value: &mut bool) -> bool {
         self.toggle(label, value, true)
     }
 
+    #[track_caller]
     fn toggle(&mut self, label: &str, value: &mut bool, switch: bool) -> bool {
         let t = self.theme;
         let style = Text::new(15., t.text);
@@ -118,30 +199,75 @@ impl Ui<'_> {
                 controls::CHECK_LABEL_OFFSET + 4.
             };
         let r = self.allocate(w, 28.);
+        let r = self.widget_rect(r);
         let hit = self.button_hit(r);
         if hit.clicked {
             *value = !*value;
         }
-        let progress = self.animate_control(u8::from(*value) as f32, 140);
+        let expressive = self.motion_mode() == MotionMode::Expressive;
+        let progress = self.animate_control(
+            u8::from(*value) as f32,
+            if expressive && switch { 178 } else { 140 },
+        );
+        let (hot, contact) = self.react(
+            if switch { Role::Toggle } else { Role::Check },
+            r,
+            hit.hover || hit.ring,
+            hit.pressed,
+            hit.clicked,
+        );
         let p = &mut self.paint;
         if switch {
-            let color = if hit.hover {
-                crate::mix(t.muted, t.hover, progress)
-            } else {
-                crate::mix(t.border, t.accent, progress)
-            };
+            let color = mix(
+                mix(t.border, t.accent, progress),
+                mix(t.muted, t.hover, progress),
+                hot,
+            );
             let cy = r.cy();
             let x = r.right() - 42.;
             p.text(Rect::new(r.x, r.y, r.w - 48., r.h), label, style);
             p.rounded(Rect::new(x, cy - 12., 42., 24.), 12., color);
-            p.circle(x + 12. + 18. * progress, cy, 9., 0xffffff);
+            let stretch = if expressive {
+                hot * 0.8 + contact * 2.7 + progress * (1. - progress) * 8.
+            } else {
+                0.
+            };
+            let cx = x + 12. + 18. * progress;
+            if stretch > 0.05 {
+                p.rounded(
+                    Rect::new(cx - 9. - stretch * progress, cy - 9., 18. + stretch, 18.),
+                    9.,
+                    0xffffff,
+                );
+            } else {
+                p.circle(cx, cy, 9., 0xffffff);
+            }
         } else {
-            let text_rect = controls::checkbox(p, r, t, *value, hit.hover, progress);
+            let mut ink = t;
+            if expressive {
+                ink.border = mix(t.border, t.hover, hot);
+                ink.accent = mix(t.accent, t.hover, hot);
+            }
+            let face = if expressive {
+                Rect {
+                    y: r.y + contact * 1.4,
+                    ..r
+                }
+            } else {
+                r
+            };
+            let text_rect =
+                controls::checkbox(p, face, ink, *value, hit.hover && !expressive, progress);
+            let text_rect = Rect {
+                y: r.y,
+                ..text_rect
+            };
             p.text(text_rect, label, style);
         }
         hit.clicked
     }
 
+    #[track_caller]
     pub fn segmented(&mut self, labels: &[&str], selected: &mut usize) -> bool {
         if labels.is_empty() {
             return false;
@@ -150,6 +276,7 @@ impl Ui<'_> {
         let old = *selected;
         *selected = old.min(labels.len() - 1);
         let r = self.allocate(92. * labels.len() as f32, 42.);
+        let r = self.widget_rect(r);
         self.paint.control(r, 10., t.soft);
         let w = (r.w - 6.) / labels.len() as f32;
         let segment = |i: usize| Rect::new(r.x + 3. + w * i as f32, r.y + 3., w, r.h - 6.);
@@ -201,13 +328,24 @@ impl Ui<'_> {
     }
 
     /// Arrow keys adjust by one percent of the range.
+    #[track_caller]
     pub fn slider(&mut self, value: &mut f32, range: RangeInclusive<f32>) -> bool {
         self.slider_with(value, range, |ui, rect, fraction, active| {
-            let (emphasis, _) = ui.control_motion(rect, (active, false));
+            let emphasis = if ui.motion_mode() == MotionMode::Expressive {
+                let down = ui
+                    .input
+                    .active
+                    .is_some_and(|i| i + 1 == ui.input.hits.len());
+                let (over, grab) = ui.react(Role::Slider, rect, active, down, false);
+                over + 1.55 * grab
+            } else {
+                ui.control_motion(rect, (active, false)).0
+            };
             SliderTrack::new(rect).paint_emphasis(&mut ui.paint, ui.theme, fraction, emphasis);
         })
     }
 
+    #[track_caller]
     pub(crate) fn slider_with(
         &mut self,
         value: &mut f32,
@@ -216,8 +354,9 @@ impl Ui<'_> {
     ) -> bool {
         let (lo, hi) = range.into_inner();
         let r = self.allocate(200., 28.);
+        let r = self.widget_rect(r);
         let response = self.input.register(r, Kind::Slider);
-        if response.ring {
+        if response.ring && self.motion_mode() != MotionMode::Expressive {
             self.ring(r);
         }
         let track = SliderTrack::new(r);
@@ -252,30 +391,43 @@ impl Ui<'_> {
         {
             *value = lo + fraction * span;
         }
-        paint(self, r, fraction, response.hover || response.pressed);
+        if self.motion_mode() == crate::MotionMode::Expressive {
+            fraction =
+                self.animate_control(fraction, if response.drag.is_some() { 0 } else { 125 });
+        }
+        paint(
+            self,
+            r,
+            fraction,
+            response.hover || response.pressed || response.ring,
+        );
         self.input.redraw |= old != *value;
         old != *value
     }
 
     /// Single-line UTF-8 input with IME pre-edit and horizontal scrolling.
+    #[track_caller]
     pub fn input(&mut self, value: &mut String, placeholder: &str) -> bool {
         let r = self.allocate(220., 42.);
         self.input_impl(r, value, placeholder, true).changed
     }
 
     /// Borderless single-line editor with the same padding and IME support as `input`.
+    #[track_caller]
     pub fn input_line(&mut self, r: Rect, value: &mut String, placeholder: &str) -> EditResponse {
         self.input_impl(r, value, placeholder, false)
     }
 
     /// Borderless editor with soft wrapping and a 23 px line height. Enter submits.
     /// Shift+Enter on desktop and a newline in Event::Text insert a line break.
+    #[track_caller]
     pub fn input_multiline(
         &mut self,
         r: Rect,
         value: &mut String,
         placeholder: &str,
     ) -> EditResponse {
+        let r = self.widget_rect(r);
         let response = self.input.register(r, Kind::Multiline);
         let mut result = EditResponse {
             focused: response.focused,
@@ -315,23 +467,42 @@ impl Ui<'_> {
             rows.push(start..s.len());
             rows
         };
-        editor.caret = caret_boundary(value, editor.caret);
-        if let Some([px, py]) = editor.click.take() {
-            let rows = wrap(&mut self.paint, value);
-            let index = ((py - top) / height) as usize;
-            let i = editor.first + index.min(count - 1);
-            editor.caret = rows.get(i).map_or(value.len(), |range| {
-                range.start
-                    + self
-                        .paint
-                        .hit_test_text(&value[range.clone()], style, px - x)
-            });
-            editor.selected = false;
-        }
-        for (id, event) in &self.input.edits {
+        editor.normalize(value);
+        editor.autoscroll = false;
+        for (id, edit) in &self.input.edits {
             if *id != response.id {
                 continue;
             }
+            let event = match edit {
+                Edit::Press([px, py]) | Edit::Extend([px, py]) => {
+                    let rows = wrap(&mut self.paint, value);
+                    let extend = matches!(edit, Edit::Extend(_));
+                    editor.first = editor.first.min(rows.len().saturating_sub(count));
+                    if extend {
+                        if *py < top && editor.first > 0 {
+                            editor.first -= 1;
+                            editor.autoscroll = response.pressed && editor.first > 0;
+                        } else if *py > top + height * count as f32
+                            && editor.first + count < rows.len()
+                        {
+                            editor.first += 1;
+                            editor.autoscroll =
+                                response.pressed && editor.first + count < rows.len();
+                        }
+                    }
+                    let index = ((*py - top) / height) as usize;
+                    let i = editor.first + index.min(count - 1);
+                    let pos = rows.get(i).map_or(value.len(), |range| {
+                        range.start
+                            + self
+                                .paint
+                                .hit_test_text(&value[range.clone()], style, *px - x)
+                    });
+                    editor.point(pos, extend);
+                    continue;
+                }
+                Edit::Input(event) => event,
+            };
             if let Event::Key(key @ (Key::Up | Key::Down)) = event {
                 let rows = wrap(&mut self.paint, value);
                 let i = rows.partition_point(|line| line.start <= editor.caret) - 1;
@@ -346,7 +517,7 @@ impl Ui<'_> {
                 let line = &rows[target];
                 editor.caret =
                     line.start + self.paint.hit_test_text(&value[line.clone()], style, dx);
-                editor.selected = false;
+                editor.anchor = None;
             } else {
                 editor.apply(value, event, true, &mut result);
             }
@@ -354,11 +525,15 @@ impl Ui<'_> {
 
         // Preedit participates in layout but never mutates the submitted value.
         let mut text = std::borrow::Cow::Borrowed(value.as_str());
-        let mut caret = editor.caret;
-        if result.focused && !editor.preedit.is_empty() {
-            text.to_mut().insert_str(caret, &editor.preedit);
-            caret += editor.preedit.len();
+        let selection = editor.selection();
+        let mut insertion = editor.caret;
+        let composing = result.focused && !editor.preedit.is_empty();
+        if composing {
+            insertion = selection.start;
+            text.to_mut()
+                .replace_range(selection.clone(), &editor.preedit);
         }
+        let caret = insertion + if composing { editor.preedit.len() } else { 0 };
         let rows = wrap(&mut self.paint, &text);
         let active = rows.partition_point(|line| line.start <= caret) - 1;
         editor.first = editor
@@ -371,18 +546,18 @@ impl Ui<'_> {
         }
         for (i, range) in rows.iter().skip(editor.first).take(count).enumerate() {
             let rect = row(i);
-            if result.focused && editor.selected {
-                let width = self.paint.measure(&text[range.clone()], style);
-                self.paint.rounded(
-                    Rect {
-                        w: width.min(w),
-                        ..rect
-                    },
-                    2.,
-                    t.soft,
+            if result.focused && !composing {
+                highlight(
+                    &mut self.paint,
+                    rect,
+                    &text,
+                    range.clone(),
+                    selection.clone(),
+                    0.,
+                    t,
                 );
             }
-            let a = editor.caret.clamp(range.start, range.end);
+            let a = insertion.clamp(range.start, range.end);
             let b = caret.clamp(range.start, range.end);
             let before = &text[range.start..a];
             let pre = &text[a..b];
@@ -404,10 +579,20 @@ impl Ui<'_> {
                 self.input.ime = Some(cursor);
             }
         }
+        if let Some(text) = editor.copied.take() {
+            self.input.copied_text = Some(text);
+        }
+        let range = editor.selection();
+        result.selection =
+            (!range.is_empty() && result.focused).then_some((range.start, range.end));
+        if editor.autoscroll {
+            self.request_redraw_after(std::time::Duration::from_millis(32));
+        }
         self.input.redraw |= result.changed;
         result
     }
 
+    #[track_caller]
     fn input_impl(
         &mut self,
         r: Rect,
@@ -415,16 +600,22 @@ impl Ui<'_> {
         placeholder: &str,
         framed: bool,
     ) -> EditResponse {
+        let r = self.widget_rect(r);
         let response = self.input.register(r, Kind::Edit);
         let mut result = EditResponse {
             focused: response.focused,
             ..Default::default()
         };
         let t = self.theme;
-        if framed {
+        if framed && self.motion_mode() == MotionMode::Expressive {
+            let (h, f) = self.react(Role::Field, r, response.hover, response.focused, false);
+            self.paint
+                .control(r, 9., mix(t.border, t.accent, (0.42 * h).max(f)));
+            self.paint.control(r.inset(1. + 0.8 * f), 8., t.surface);
+        } else if framed {
             controls::input_frame(&mut self.paint, r, t, response.hover, response.focused);
         }
-        let inner = Rect::new(r.x + 13., r.y, r.w - 26., r.h);
+        let inner = Rect::new(r.x + 13., r.y, (r.w - 26.).max(0.), r.h);
         let style = Text::new(15., t.text);
         let Some(editor) = self.input.editors.get_mut(&response.id) else {
             if value.is_empty() {
@@ -434,34 +625,64 @@ impl Ui<'_> {
             }
             return result;
         };
-        editor.caret = caret_boundary(value, editor.caret);
-        if let Some([x, _]) = editor.click.take() {
-            editor.selected = false;
-            editor.caret = self
-                .paint
-                .hit_test_text(value, style, x - inner.x + editor.offset);
-        }
-        for (id, event) in &self.input.edits {
-            if *id == response.id {
-                editor.apply(value, event, false, &mut result);
+        editor.normalize(value);
+        editor.autoscroll = false;
+        for (id, edit) in &self.input.edits {
+            if *id != response.id {
+                continue;
+            }
+            match edit {
+                Edit::Press([x, _]) | Edit::Extend([x, _]) => {
+                    let extend = matches!(edit, Edit::Extend(_));
+                    let pos = self
+                        .paint
+                        .hit_test_text(value, style, *x - inner.x + editor.offset);
+                    editor.point(pos, extend);
+                    editor.autoscroll = extend
+                        && response.pressed
+                        && ((*x < inner.x && pos > 0) || (*x > inner.right() && pos < value.len()));
+                    if editor.autoscroll {
+                        let max = (self.paint.measure(value, style) - inner.w + 1.).max(0.);
+                        editor.offset =
+                            (editor.offset + if *x < inner.x { -12. } else { 12. }).clamp(0., max);
+                        editor.point(
+                            self.paint
+                                .hit_test_text(value, style, *x - inner.x + editor.offset),
+                            true,
+                        );
+                    }
+                }
+                Edit::Input(event) => editor.apply(value, event, false, &mut result),
             }
         }
         if value.is_empty() && (!response.focused || editor.preedit.is_empty()) {
             self.paint.text(inner, placeholder, Text::new(15., t.muted));
         }
         if response.focused {
-            let left = self.paint.measure(&value[..editor.caret], style);
+            let selection = editor.selection();
+            let (a, b) = if editor.preedit.is_empty() {
+                (editor.caret, editor.caret)
+            } else {
+                (selection.start, selection.end)
+            };
+            let left = self.paint.measure(&value[..a], style);
             let pre = self.paint.measure(&editor.preedit, style);
             let caret = left + pre;
             editor.offset = editor.offset.min(caret).max(caret - inner.w + 1.).max(0.);
             let x = inner.x + caret - editor.offset;
-            if editor.selected {
-                let w = self.paint.measure(value, style).min(inner.w);
-                self.paint
-                    .rounded(Rect::new(inner.x, inner.cy() - 11., w, 22.), 2., t.soft);
+            if editor.preedit.is_empty() {
+                highlight(
+                    &mut self.paint,
+                    inner,
+                    value,
+                    0..value.len(),
+                    selection,
+                    editor.offset,
+                    t,
+                );
             }
             self.paint
-                .text_at(inner, &value[..editor.caret], style, -editor.offset);
+                .text_at(inner, &value[..a], style, -editor.offset);
             self.paint.text_at(
                 inner,
                 &editor.preedit,
@@ -469,15 +690,52 @@ impl Ui<'_> {
                 left - editor.offset,
             );
             self.paint
-                .text_at(inner, &value[editor.caret..], style, caret - editor.offset);
+                .text_at(inner, &value[b..], style, caret - editor.offset);
             let cursor = Rect::new(x, inner.cy() - 10., 1.5, 20.);
             self.paint.rounded(cursor, 0., t.accent);
             self.input.ime = Some(cursor);
         } else {
             self.paint.text(inner, value, style);
         }
+        if let Some(text) = editor.copied.take() {
+            self.input.copied_text = Some(text);
+        }
+        let range = editor.selection();
+        result.selection =
+            (!range.is_empty() && result.focused).then_some((range.start, range.end));
+        if editor.autoscroll {
+            self.request_redraw_after(std::time::Duration::from_millis(32));
+        }
         self.input.redraw |= result.changed;
         result
+    }
+}
+
+fn highlight(
+    p: &mut Painter,
+    r: Rect,
+    text: &str,
+    row: std::ops::Range<usize>,
+    selection: std::ops::Range<usize>,
+    offset: f32,
+    t: crate::Theme,
+) {
+    let style = Text::new(15., t.text);
+    if selection.is_empty() || selection.start > row.end || selection.end <= row.start {
+        return;
+    }
+    let a = selection.start.max(row.start);
+    let b = selection.end.min(row.end);
+    let left = (p.measure(&text[row.start..a], style) - offset).max(0.);
+    let extra = if selection.end > row.end { 3. } else { 0. };
+    let right = (p.measure(&text[row.start..b], style) - offset + extra).min(r.w);
+    if right > left {
+        let h = r.h.min(22.);
+        p.rounded(
+            Rect::new(r.x + left, r.cy() - h / 2., right - left, h),
+            2.,
+            crate::mix(t.surface, t.accent, 0.28),
+        );
     }
 }
 
@@ -492,6 +750,23 @@ fn caret_boundary(value: &str, byte: usize) -> usize {
 }
 
 impl Editor {
+    fn normalize(&mut self, value: &str) {
+        self.caret = caret_boundary(value, self.caret);
+        self.anchor = self.anchor.map(|i| caret_boundary(value, i));
+    }
+    fn point(&mut self, pos: usize, extend: bool) {
+        if extend {
+            self.anchor.get_or_insert(self.caret);
+        } else {
+            self.anchor = Some(pos);
+        }
+        self.caret = pos;
+        self.preedit.clear();
+    }
+    fn selection(&self) -> std::ops::Range<usize> {
+        let a = self.anchor.unwrap_or(self.caret);
+        a.min(self.caret)..a.max(self.caret)
+    }
     fn apply(
         &mut self,
         value: &mut String,
@@ -499,7 +774,9 @@ impl Editor {
         multiline: bool,
         result: &mut EditResponse,
     ) {
-        self.caret = caret_boundary(value, self.caret);
+        self.normalize(value);
+        self.autoscroll = false;
+        let selection = self.selection();
         let pos = self.caret;
         let cursor = GraphemeCursor::new(pos, value.len(), true);
         let prev = cursor.clone().prev_boundary(value, 0).unwrap().unwrap_or(0);
@@ -514,7 +791,10 @@ impl Editor {
                 return;
             }
             Event::Key(Key::Copy) => {
-                result.copied |= self.selected && !value.is_empty();
+                if !selection.is_empty() {
+                    self.copied = Some(value[selection].to_owned());
+                    result.copied = true;
+                }
                 return;
             }
             Event::Preedit(s) => {
@@ -522,17 +802,29 @@ impl Editor {
                 return;
             }
             Event::Key(Key::SelectAll) => {
-                self.selected = true;
+                self.anchor = Some(0);
                 self.caret = value.len();
                 return;
             }
             Event::Key(Key::Home) => self.caret = 0,
             Event::Key(Key::End) => self.caret = value.len(),
-            Event::Key(Key::Left) => self.caret = if self.selected { 0 } else { prev },
-            Event::Key(Key::Right) => self.caret = if self.selected { value.len() } else { next },
+            Event::Key(Key::Left) => {
+                self.caret = if selection.is_empty() {
+                    prev
+                } else {
+                    selection.start
+                }
+            }
+            Event::Key(Key::Right) => {
+                self.caret = if selection.is_empty() {
+                    next
+                } else {
+                    selection.end
+                }
+            }
             Event::Text(_) | Event::Key(Key::Space | Key::Delete | Key::Backspace) => {
-                let range = if self.selected {
-                    0..value.len()
+                let range = if !selection.is_empty() {
+                    selection
                 } else {
                     match event {
                         Event::Key(Key::Backspace) => prev..pos,
@@ -560,7 +852,7 @@ impl Editor {
             }
             _ => {}
         }
-        self.selected = false;
+        self.anchor = None;
     }
 }
 

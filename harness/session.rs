@@ -1,6 +1,6 @@
 //! Each long conversation owns a transcript and a human-editable Markdown file.
 //! One-off tasks never persist their results or enter a model's history.
-use crate::cloud;
+use super::cloud;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

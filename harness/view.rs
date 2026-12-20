@@ -1,6 +1,6 @@
 mod board;
 mod transcript;
-use crate::{
+use super::{
     App, Page, Turn, cloud,
     icons::{self, Icon, icon},
     scene,
@@ -120,7 +120,7 @@ enum Action {
 }
 
 impl App {
-    pub(super) fn show(&mut self, ui: &mut Ui) {
+    pub fn show(&mut self, ui: &mut Ui) {
         if self.job.is_none()
             && let Some(dir) = ui.dropped_files().iter().find(|p| p.is_dir())
         {
@@ -151,9 +151,9 @@ impl App {
         let panel = self.view.board && self.has_board();
         let side = if panel && bounds.w < 1080. { 0. } else { SIDE };
         let width = if panel { board::WIDTH } else { 0. };
-        let main = R::new(side, 0., bounds.w - side - width, bounds.h);
+        let main = R::new(side, bounds.y, bounds.w - side - width, bounds.h);
         let w = (main.w - if panel { 42. } else { 80. }).min(726.);
-        let area = R::new(main.cx() - w / 2., 72., w, main.h - 112.);
+        let area = R::new(main.cx() - w / 2., main.y + 72., w, main.h - 112.);
         let mut action = Action::None;
 
         // Keep fixed navigation before variable controls (roster, transcript, search results).
@@ -196,7 +196,11 @@ impl App {
             self.history(ui, bounds.h, &mut action);
         }
         if panel {
-            self.board(ui, R::new(main.right(), 0., width, bounds.h), &mut action);
+            self.board(
+                ui,
+                R::new(main.right(), main.y, width, bounds.h),
+                &mut action,
+            );
         }
         let r = R::new(area.x, bounds.bottom() - 37., w, 31.);
         if !self.message.is_empty() {
@@ -367,7 +371,7 @@ impl App {
 
     fn header(&mut self, ui: &mut Ui, main: R, action: &mut Action) {
         let t = ui.theme;
-        divider(ui, main.x, 63., main.w);
+        divider(ui, main.x, main.y + 63., main.w);
         for (i, (glyph, name)) in [(Icon::Tasks, "任务模式"), (Icon::Chat, "长对话")]
             .into_iter()
             .enumerate()
@@ -375,7 +379,7 @@ impl App {
             let chat = i == 1;
             let active = self.chat() == chat && self.view.page != Page::Models;
             let x = main.x + 26. + 107. * i as f32;
-            let r = R::new(x, 10., 99., 44.);
+            let r = R::new(x, main.y + 10., 99., 44.);
             if ui.clickable(r, |p, h, _| {
                 let c = if active {
                     t.accent
@@ -392,7 +396,7 @@ impl App {
                 );
                 if active {
                     p.rounded(
-                        R::new(x + 4., 61., if chat { 80. } else { 92. }, 3.),
+                        R::new(x + 4., main.y + 61., if chat { 80. } else { 92. }, 3.),
                         1.5,
                         c,
                     );
@@ -404,7 +408,7 @@ impl App {
         let x = main.right() - 61.;
         if button(
             ui,
-            R::new(x, 14., 36., 36.),
+            R::new(x, main.y + 14., 36., 36.),
             if self.dark { Icon::Sun } else { Icon::Moon },
             "",
             false,
@@ -423,7 +427,7 @@ impl App {
             };
             if button(
                 ui,
-                R::new(start, 14., 106., 36.),
+                R::new(start, main.y + 14., 106., 36.),
                 Icon::Models,
                 if self.view.board {
                     "收起看板"
@@ -436,17 +440,31 @@ impl App {
             }
         }
         if compact {
-            if button(ui, R::new(x - 46., 14., 37., 36.), Icon::Config, "", false) {
+            if button(
+                ui,
+                R::new(x - 46., main.y + 14., 37., 36.),
+                Icon::Config,
+                "",
+                false,
+            ) {
                 *action = Action::Page(Page::Models);
             }
-            if self.chat() && button(ui, R::new(x - 90., 14., 37., 36.), Icon::Doc, "", false) {
+            if self.chat()
+                && button(
+                    ui,
+                    R::new(x - 90., main.y + 14., 37., 36.),
+                    Icon::Doc,
+                    "",
+                    false,
+                )
+            {
                 *action = Action::Page(Page::Document);
             }
             return;
         }
         if button(
             ui,
-            R::new(x - 111., 14., 102., 36.),
+            R::new(x - 111., main.y + 14., 102., 36.),
             Icon::Config,
             if models {
                 "返回会话"
@@ -461,7 +479,7 @@ impl App {
             let notes = self.view.page == Page::Document;
             if button(
                 ui,
-                R::new(x - 230., 14., 115., 36.),
+                R::new(x - 230., main.y + 14., 115., 36.),
                 Icon::Doc,
                 if notes {
                     "返回对话"
@@ -477,29 +495,36 @@ impl App {
 
     fn sidebar(&mut self, ui: &mut Ui, action: &mut Action) {
         let t = ui.theme;
-        ui.paint
-            .rounded(R::new(0., 0., SIDE, ui.bounds().h), 0., t.background);
-        ui.paint
-            .rounded(R::new(SIDE - 1., 0., 1., ui.bounds().h), 0., t.border);
-        icons::bot(&mut ui.paint, 38., 37., t.accent);
+        let top = ui.content_bounds().y;
+        ui.paint.rounded(
+            R::new(0., top, SIDE, ui.content_bounds().h),
+            0.,
+            t.background,
+        );
+        ui.paint.rounded(
+            R::new(SIDE - 1., top, 1., ui.content_bounds().h),
+            0.,
+            t.border,
+        );
+        icons::bot(&mut ui.paint, 38., top + 37., t.accent);
         ui.paint.text(
-            R::new(65., 14., 150., 44.),
+            R::new(65., top + 14., 150., 44.),
             "Luma Agent",
             ui.style().heading(20., t.text),
         );
         if button(
             ui,
-            R::new(17., 76., SIDE - 34., 42.),
+            R::new(17., top + 76., SIDE - 34., 42.),
             Icon::Plus,
             "新建会话",
             true,
         ) {
             *action = Action::New;
         }
-        let heading = |y| R::new(27., y, SIDE - 54., 25.);
+        let heading = |y| R::new(27., top + y, SIDE - 54., 25.);
         label(ui, heading(139.), "执行器", 13., t.muted);
         label(ui, heading(268.), "模型团队", 13., t.muted);
-        let team_button = R::new(SIDE - 93., 266., 74., 28.);
+        let team_button = R::new(SIDE - 93., top + 266., 74., 28.);
         if ui.clickable(team_button, |p, h, _| {
             if h {
                 p.control(team_button, 7., t.soft);
@@ -526,7 +551,7 @@ impl App {
             .chain(cloud::NAMES)
             .enumerate()
         {
-            let y = if i < 2 { 169. } else { 212. } + 43. * i as f32;
+            let y = top + if i < 2 { 169. } else { 212. } + 43. * i as f32;
             let r = R::new(16., y, SIDE - 32., 39.);
             let on = match i {
                 0 => self.engine == Engine::Local,
@@ -615,24 +640,27 @@ impl App {
 
     fn history(&mut self, ui: &mut Ui, h: f32, action: &mut Action) {
         let t = ui.theme;
-        let heading = |y| R::new(27., y, SIDE - 54., 25.);
-        divider(ui, 21., 444., SIDE - 42.);
+        let top = ui.content_bounds().y;
+        let heading = |y| R::new(27., top + y, SIDE - 54., 25.);
+        divider(ui, 21., top + 444., SIDE - 42.);
         if self.view.searching {
-            let area = R::new(19., 453., 156., 33.);
+            let area = R::new(19., top + 453., 156., 33.);
             ui.paint.control(area, 7., t.surface);
             let edit = ui.input_line(area, &mut self.view.search, "搜索会话…");
             if edit.changed {
                 self.view.history_top = 0;
             }
-            if edit.copied {
-                *action = Action::Copy(self.view.search.clone());
+            if edit.copied
+                && let Some(text) = ui.take_copied_text()
+            {
+                *action = Action::Copy(text);
             }
         } else {
             label(ui, heading(458.), "最近会话", 13., t.muted);
         }
         if button(
             ui,
-            R::new(181., 455., 31., 31.),
+            R::new(181., top + 455., 31., 31.),
             if self.view.searching {
                 Icon::Close
             } else {
@@ -658,7 +686,7 @@ impl App {
                     })
             })
             .collect();
-        let area = R::new(13., 490., SIDE - 20., h - 569.);
+        let area = R::new(13., top + 490., SIDE - 20., h - 569.);
         let rows = (area.h / 36.) as usize;
         ui.scroll_list(area, &mut self.view.history_top, filtered.len(), rows);
         if filtered.is_empty() {
@@ -680,7 +708,7 @@ impl App {
             .take(rows)
             .enumerate()
         {
-            let r = R::new(16., 490. + j as f32 * 36., SIDE - 32., 34.);
+            let r = R::new(16., top + 490. + j as f32 * 36., SIDE - 32., 34.);
             if ui.clickable(r, |p, h, _| {
                 let color = if i == 0 { t.accent } else { t.muted };
                 if h || i == 0 {
@@ -708,6 +736,7 @@ impl App {
                 *action = Action::Select(i);
             }
         }
+        let h = top + h;
         divider(ui, 20., h - 72., SIDE - 40.);
         let switch = R::new(13., h - 65., SIDE - 26., 58.);
         if ui.clickable(switch, |p, h, _| {
@@ -783,8 +812,10 @@ impl App {
             &mut self.draft,
             text,
         );
-        if edit.copied {
-            *action = Action::Copy(self.draft.clone());
+        if edit.copied
+            && let Some(text) = ui.take_copied_text()
+        {
+            *action = Action::Copy(text);
         }
         if edit.focused {
             self.view.selection.clear();
@@ -1141,8 +1172,10 @@ impl App {
                     1.,
                     if edit.focused { t.accent } else { t.border },
                 );
-                if edit.copied {
-                    *action = Action::Copy(value.clone());
+                if edit.copied
+                    && let Some(text) = ui.take_copied_text()
+                {
+                    *action = Action::Copy(text);
                 }
                 if edit.changed {
                     self.message.clear();
@@ -1232,8 +1265,10 @@ impl App {
                 "例如：所有示例使用 Rust 2024"
             },
         );
-        if edit.copied {
-            *action = Action::Copy(self.view.note.clone());
+        if edit.copied
+            && let Some(text) = ui.take_copied_text()
+        {
+            *action = Action::Copy(text);
         }
         ui.paint.stroke(
             &add.rounded_path(ui.style().radius(add, 10.)).unwrap(),

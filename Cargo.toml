@@ -1,39 +1,33 @@
 [workspace]
-members = ["mobile"]
-default-members = ["."]
+members = ["mobile", "desktop", "demo/video"]
+default-members = [".", "desktop"]
 resolver = "3"
 
 [package]
 name = "luma-ui"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 description = "Small immediate-mode Rust UI for desktop and mobile applications"
-default-run = "gallery"
+autoexamples = false
 
 [features]
+parallel-raster = ["dep:rayon-core"]
 color-glyphs = ["dep:swash"]
 default = ["desktop"]
 rich-text = ["dep:regex", "dep:unicode-width"]
-agent-harness = ["clipboard", "rich-text", "snapshot", "dep:serde", "dep:serde_json", "dep:ureq", "dep:rfd"]
 clipboard = ["desktop", "dep:arboard"]
 snapshot = ["tiny-skia/png-format"]
 screen-picker = ["desktop", "snapshot", "dep:x11rb", "dep:ashpd", "dep:pollster", "dep:percent-encoding", "dep:xcap", "dep:core-graphics"]
-player = ["desktop", "dep:midly", "dep:rodio", "dep:rfd", "tiny-skia/png-format"]
 desktop = ["dep:winit", "dep:softbuffer"]
 
 [dependencies]
+rayon-core = { version = "1.13", optional = true }
 swash = { version = "0.2", optional = true }
 arboard = { version = "3", optional = true, default-features = false }
-serde = { version = "1", optional = true, features = ["derive"] }
-serde_json = { version = "1", optional = true }
-ureq = { version = "3", optional = true }
 regex = { version = "1", optional = true }
 unicode-width = { version = "0.2", optional = true }
 unicode-segmentation = "1"
 ab_glyph = "0.2"
-midly = { version = "0.5", optional = true, default-features = false, features = ["std"] }
-rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "mp3", "flac", "wav", "vorbis", "mp4"] }
-rfd = { version = "0.18", optional = true }
 fontdb = "0.24"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 softbuffer = { version = "0.4", optional = true, default-features = false, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
@@ -51,42 +45,9 @@ xcap = { version = "0.10.1", optional = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.23", optional = true }
 
-[[bin]]
-name = "gallery"
-path = "demo/main.rs"
-required-features = ["desktop"]
-
-[[bin]]
-name = "rgba"
-path = "demo/rgba/main.rs"
-required-features = ["desktop"]
-
 [profile.release]
 strip = true
 lto = "thin"
 
 [[example]]
-name = "counter"
-required-features = ["desktop"]
-
-[[bin]]
-name = "player"
-path = "player/main.rs"
-required-features = ["player"]
-
-[[bin]]
-name = "agent-harness"
-path = "harness/main.rs"
-required-features = ["agent-harness"]
-
-[[example]]
-name = "activity"
-required-features = ["desktop", "rich-text"]
-
-[[example]]
-name = "workbench"
-required-features = ["desktop"]
-
-[[example]]
-name = "atlas"
-required-features = ["desktop"]
+name = "motion_probe"

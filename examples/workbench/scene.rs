@@ -2,6 +2,18 @@
 //! All interaction and property input lives in the workbench.
 use luma_ui::{Color, Pixmap, Rect, color_picker::Rgba, mix};
 
+pub type ObjectSpec = (&'static str, Option<usize>, [f32; 3], f32, usize);
+pub const OBJECTS: [ObjectSpec; 8] = [
+    ("Astra", None, [0., 0., 0.], 125., 0),
+    ("Lyra", Some(0), [143., 196., 4.], 26., 3),
+    ("Echo", Some(0), [238., -24., 9.], 13., 2),
+    ("Solis", None, [-190., 161., -20.], 46., 1),
+    ("Io", Some(3), [-106., 205., 12.], 10., 5),
+    ("Nysa", None, [140., -179., -8.], 49., 2),
+    ("Ember", Some(5), [220., -171., 24.], 9., 1),
+    ("Koru", None, [-159., -201., 0.], 23., 4),
+];
+
 pub const SKY: Color = 0x0b0f19;
 pub const MATERIALS: [(&str, Color); 6] = [
     ("Glacier", 0x64bef5),

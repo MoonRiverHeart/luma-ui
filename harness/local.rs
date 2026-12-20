@@ -1,5 +1,5 @@
 //! Bounded, read-only workspace tools. No shell or model is involved.
-use crate::session::limit;
+use super::session::limit;
 use std::{
     collections::BTreeMap,
     fs,

@@ -1,10 +1,25 @@
 //! Native bridge shared by the example hosts. Opaque numeric handles never
 //! expose a Rust allocation as a JavaScript number or require a raw dereference.
 mod app;
+mod demos;
 #[path = "../../demo/landscape.rs"]
 mod landscape;
+mod music;
+mod nav;
+#[path = "../../demo/navigation.rs"]
+mod navigation;
+#[path = "../../player/piano.rs"]
+mod piano;
 #[path = "../../demo/rgba/preview.rs"]
 mod preview;
+#[path = "../../examples/workbench/scene.rs"]
+mod scene;
+#[path = "../../demo/shared.rs"]
+mod shared;
+#[path = "../../examples/activity/stages.rs"]
+mod stages;
+#[path = "../../examples/atlas/stars.rs"]
+mod stars;
 
 use app::App;
 use luma_ui::{Context, MobileSurface, TouchPhase};
@@ -22,6 +37,7 @@ struct View {
 
 #[derive(Default)]
 struct Registry {
+    audio: HashMap<u32, Arc<Mutex<music::Output>>>,
     next: u32,
     views: HashMap<u32, Arc<Mutex<View>>>,
 }
@@ -49,11 +65,13 @@ pub extern "C" fn luma_create() -> u32 {
         return 0;
     };
     registry.next = id;
+    let app = App::default();
+    registry.audio.insert(id, app.demos.music.output.clone());
     registry.views.insert(
         id,
         Arc::new(Mutex::new(View {
             surface: MobileSurface::new(ctx),
-            app: App::default(),
+            app,
         })),
     );
     id
@@ -63,6 +81,48 @@ pub extern "C" fn luma_create() -> u32 {
 pub extern "C" fn luma_destroy(id: u32) {
     if let Ok(mut registry) = VIEWS.lock() {
         registry.views.remove(&id);
+        registry.audio.remove(&id);
+    }
+}
+
+fn audio(id: u32) -> Option<Arc<Mutex<music::Output>>> {
+    VIEWS.lock().ok()?.audio.get(&id).cloned()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_playing(id: u32) -> i32 {
+    i32::from(audio(id).is_some_and(|out| out.lock().unwrap().playing))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_audio_failed(id: u32) {
+    if let Some(out) = audio(id) {
+        let mut out = out.lock().unwrap();
+        out.playing = false;
+        out.failed = true;
+    }
+}
+
+/// # Safety
+/// The host must provide exclusive, aligned storage for `count` mono i16 samples.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn luma_audio_read(id: u32, dst: *mut i16, count: usize) {
+    if dst.is_null() || count > isize::MAX as usize / 2 {
+        return;
+    }
+    // SAFETY: the native audio backends provide their writable PCM buffer.
+    let buf = unsafe { std::slice::from_raw_parts_mut(dst, count) };
+    buf.fill(0);
+    // Never wait for the UI from a native audio callback.
+    let Some(out) = VIEWS
+        .try_lock()
+        .ok()
+        .and_then(|v| v.audio.get(&id).cloned())
+    else {
+        return;
+    };
+    if let Ok(mut output) = out.try_lock() {
+        output.fill(buf);
     }
 }
 
@@ -77,6 +137,81 @@ pub extern "C" fn luma_suspend(id: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn luma_set_safe_insets(id: u32, left: u32, top: u32, right: u32, bottom: u32) {
     with_view(id, |v| v.surface.set_safe_insets(left, top, right, bottom));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_video_left(id: u32) -> f32 {
+    with_view(id, |v| v.app.demos.video.player_area().map_or(0., |a| a.x)).unwrap_or(0.)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_video_top(id: u32) -> f32 {
+    with_view(id, |v| v.app.demos.video.player_area().map_or(0., |a| a.y)).unwrap_or(0.)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_video_bottom(id: u32) -> f32 {
+    with_view(id, |v| v.app.demos.video.player_bottom()).unwrap_or(0.)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_video_status(id: u32, time: f64, duration: f64, state: i32) {
+    use luma_video::PlaybackState::*;
+    let state = match state {
+        1 => Playing,
+        2 => Paused,
+        3 => Ended,
+        4 => Failed,
+        _ => return,
+    };
+    with_view(id, |v| v.app.demos.video.playback(time, duration, state));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_video_command(id: u32) -> i32 {
+    use luma_video::PlayerCommand::*;
+    match with_view(id, |v| v.app.demos.video.take_command()).flatten() {
+        Some(Play) => -2,
+        Some(Pause) => -1,
+        Some(Seek(t)) => (1000. * t).round() as i32,
+        None => -3,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_close_video(id: u32) -> i32 {
+    with_view(id, |v| {
+        let map = &mut v.app.demos.video;
+        let active = map.expanded();
+        map.close_player();
+        i32::from(active)
+    })
+    .unwrap_or(0)
+}
+
+/// # Safety
+/// A non-null destination must be writable for capacity bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn luma_take_video(
+    id: u32,
+    dst: *mut std::ffi::c_char,
+    capacity: usize,
+) -> usize {
+    if dst.is_null() || capacity < 4096 {
+        return 0;
+    }
+    let Some(Some(url)) = with_view(id, |v| v.app.demos.video.take_stream()) else {
+        return 0;
+    };
+    if url.len() >= capacity {
+        return 0;
+    }
+    // SAFETY: the validated ASCII URL and terminator fit the host buffer.
+    unsafe {
+        ptr::copy_nonoverlapping(url.as_ptr(), dst.cast(), url.len());
+        dst.add(url.len()).write(0);
+    }
+    url.len()
 }
 
 #[unsafe(no_mangle)]
@@ -221,5 +356,56 @@ mod tests {
         assert_eq!(luma_touch(a, 0, 1, 0., 0.), 0);
         assert!(!luma_render(b, 320, 600, 1.).is_null());
         luma_destroy(b);
+    }
+}
+
+#[cfg(test)]
+mod playback_tests {
+    use super::*;
+    #[test]
+    fn audio_is_driven_by_the_music_tab_and_stops_on_navigation_and_suspend() {
+        let id = luma_create();
+        // Exercise audio without waiting for the new controls to slide in.
+        with_view(id, |view| {
+            view.surface.set_motion_mode(luma_ui::MotionMode::Reduced)
+        })
+        .unwrap();
+        let render = || assert!(!luma_render(id, 400, 800, 1.).is_null());
+        let tap = |x, y| {
+            luma_touch(id, 0, 0, x, y);
+            luma_touch(id, 2, 0, x, y);
+            render();
+            render();
+        };
+        render();
+        let mut pcm = [1_i16; 8192];
+        let read = |pcm: &mut [i16]| {
+            // SAFETY: the slice remains exclusively borrowed for the complete call.
+            unsafe {
+                luma_audio_read(id, pcm.as_mut_ptr(), pcm.len());
+            }
+        };
+        read(&mut pcm);
+        assert!(pcm.iter().all(|v| *v == 0));
+        tap(200., 758.);
+        tap(200., 635.);
+        assert_eq!(luma_playing(id), 1);
+        for _ in 0..4 {
+            read(&mut pcm);
+            if pcm.iter().any(|v| *v != 0) {
+                break;
+            }
+        }
+        assert!(pcm.iter().any(|v| *v != 0));
+        tap(50., 758.);
+        assert_eq!(luma_playing(id), 0);
+        tap(200., 758.);
+        tap(200., 635.);
+        assert_eq!(luma_playing(id), 1);
+        luma_suspend(id);
+        assert_eq!(luma_playing(id), 0);
+        luma_destroy(id);
+        read(&mut pcm);
+        assert!(pcm.iter().all(|v| *v == 0));
     }
 }

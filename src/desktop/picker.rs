@@ -207,7 +207,7 @@ impl Session {
         #[cfg(target_os = "windows")]
         let props =
             winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(props, true);
-        let popup = Screen::open(events, props)?;
+        let popup = Screen::open(events, props, [0; 2])?;
         popup.window.set_cursor_hittest(false)?;
         window.set_cursor(CursorIcon::Crosshair);
         Ok(Self {
@@ -430,7 +430,7 @@ impl Session {
                         .with_title("Luma · 屏幕取色")
                         .with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)))
                         .with_decorations(false);
-                    self.popup = Some(Screen::open(events, props)?);
+                    self.popup = Some(Screen::open(events, props, [0; 2])?);
                     self.mode = Mode::Still {
                         image,
                         pressed: false,

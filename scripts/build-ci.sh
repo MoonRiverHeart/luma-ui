@@ -5,7 +5,7 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 
 case "$1" in
     linux-x86_64|windows-x86_64|macos-arm64)
-        cargo build --locked --release --bins --examples --features player,screen-picker,agent-harness
+        cargo build --locked --release --bin luma
         if [[ "$1" == linux-x86_64 && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
             python3 scripts/atlas-ci.py
         fi

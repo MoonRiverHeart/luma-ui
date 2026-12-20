@@ -1,18 +1,15 @@
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-
 mod art;
 mod audio;
 mod piano;
 
 use art::{Art, Icon, PINK};
 use audio::{Music, Repeat};
-use luma_ui::{Key, Rect, Text, Theme, Ui, Window};
+use luma_ui::{Key, Rect, Text, Theme, Ui};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
 
-const SIZE: [u32; 2] = [1040, 720];
 const FORMATS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "mp4"];
 
 fn clock(seconds: f32) -> String {
@@ -24,7 +21,7 @@ fn duration(time: Option<f32>) -> String {
     time.map(clock).unwrap_or_else(|| "--:--".into())
 }
 
-struct App {
+pub struct App {
     music: Music,
     art: Art,
     offset: usize,
@@ -34,7 +31,7 @@ struct App {
 }
 
 impl App {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             music: Music::new(),
             art: Art::new(),
@@ -45,7 +42,7 @@ impl App {
         }
     }
 
-    fn import(&mut self, paths: &[PathBuf]) {
+    pub fn import(&mut self, paths: &[PathBuf]) {
         if !paths.is_empty() && self.music.import(paths) > 0 {
             self.offset = self.music.tracks.len().saturating_sub(6);
             if !self.music.playing() {
@@ -55,7 +52,12 @@ impl App {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui) {
+    pub fn pause(&mut self) {
+        if self.music.playing() {
+            self.music.toggle();
+        }
+    }
+    pub fn show(&mut self, ui: &mut Ui) {
         let old = self.music.current;
         self.music.tick();
         self.import(ui.dropped_files());
@@ -107,7 +109,7 @@ impl App {
     fn header(&mut self, ui: &mut Ui, x: f32) {
         let t = ui.theme;
         let classic = ui.style() == luma_ui::Style::CLASSIC;
-        let y = 43.;
+        let y = ui.content_bounds().y + 43.;
         let w = ui.bounds().w;
         let p = &mut ui.paint;
         for (i, h) in [11., 23., 32., 19., 10.].iter().enumerate() {
@@ -287,8 +289,8 @@ impl App {
             let song = &m.tracks[id];
             let play = Rect::new(r.x, r.y, r.w - 51., r.h);
             let like = Rect::new(r.right() - 51., r.y, 51., r.h);
-            let chosen = ui.clickable(play, |p, hover, _| {
-                if active || hover {
+            let chosen = ui.row_action(play, |p, hover, over, press| {
+                if active || over > 0. || press > 0. {
                     let bg = match (classic, active, hover) {
                         (true, true, true) => 0x433761,
                         (true, true, false) => 0x352e52,
@@ -298,7 +300,15 @@ impl App {
                         }
                         (false, false, _) => t.soft,
                     };
-                    p.control(r, 13., bg);
+                    p.control(
+                        r,
+                        13.,
+                        if active {
+                            bg
+                        } else {
+                            luma_ui::mix(t.surface, bg, over.max(press))
+                        },
+                    );
                 }
                 let number = Rect::new(r.x + 4., cy - 12., 40., 24.);
                 if active {
@@ -327,7 +337,7 @@ impl App {
                     song.cover,
                     Rect::new(r.x + 47., cy - size / 2., size, size),
                 );
-                let tx = r.x + 47. + size + 15.;
+                let tx = r.x + 47. + size + 15. + over * 3. - press;
                 let tw = r.right() - tx - 118.;
                 p.text(
                     Rect::new(tx, cy - 23., tw, 24.),
@@ -497,21 +507,4 @@ impl App {
             m.apply_volume();
         }
     }
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut app = App::new();
-    let mut args = std::env::args_os().skip(1).peekable();
-    if args.next_if(|arg| arg == "--snapshot").is_some() {
-        let file = args.next().ok_or("missing output PNG path")?;
-        let mut pixels = luma_ui::Pixmap::new(SIZE[0] * 2, SIZE[1] * 2).unwrap();
-        luma_ui::Context::default().render(&mut pixels, 2., |ui| app.show(ui));
-        pixels.save_png(file)?;
-        return Ok(());
-    }
-    app.import(&args.map(PathBuf::from).collect::<Vec<_>>());
-    Window::new("Luma Music", SIZE)
-        .with_style_switch()
-        .min_size([860, 640])
-        .run(|ui| app.show(ui))
 }

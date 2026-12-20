@@ -29,6 +29,8 @@ pub enum Event {
         y: f32,
     },
     Scroll(f32),
+    Pan(f32, f32),
+    Zoom(f32),
     Drop(PathBuf),
     Leave,
     Down,
@@ -69,13 +71,14 @@ pub(crate) enum Kind {
     Slider,
     Drag,
     Viewport,
+    Canvas,
     Edit,
     Multiline,
     Text,
 }
 
 impl Kind {
-    fn is_editor(self) -> bool {
+    pub(crate) fn is_editor(self) -> bool {
         matches!(self, Self::Edit | Self::Multiline)
     }
 }
@@ -85,18 +88,25 @@ pub(crate) struct Input {
     #[cfg(feature = "screen-picker")]
     pub pick: crate::eyedropper::PickState,
     pub bars: crate::Scrollbars,
-    hits: Vec<(Rect, Kind)>,
+    pub hits: Vec<(Rect, Kind)>,
+    pub activation: Option<Rect>,
+    // While the body is in flight, a press there settles the transition.
+    // Navigation outside this region stays live even during rapid taps.
+    pub sliding: Option<Rect>,
+    pub settle_page: bool,
     pub pointer: Option<[f32; 2]>,
     pub drags: Vec<(usize, Drag)>,
-    finger: Option<u64>,
-    active: Option<usize>,
-    focus: Option<usize>,
-    keyboard: bool,
+    pub finger: Option<u64>,
+    pub canvas: crate::canvas::Tracker,
+    pub active: Option<usize>,
+    pub focus: Option<usize>,
+    pub keyboard: bool,
     clicks: Vec<usize>,
     drag: Option<(usize, f32)>,
     pub text_drag: Option<(usize, TextDrag)>,
     pub keys: Vec<(usize, Key)>,
-    pub edits: Vec<(usize, Event)>,
+    pub edits: Vec<(usize, Edit)>,
+    pub copied_text: Option<String>,
     pub editors: HashMap<usize, Editor>,
     pub ime: Option<Rect>,
     pub redraw: bool,
@@ -112,9 +122,18 @@ pub(crate) struct Editor {
     pub caret: usize,
     pub offset: f32,
     pub first: usize,
-    pub selected: bool,
-    pub click: Option<[f32; 2]>,
+    pub anchor: Option<usize>,
+    pub copied: Option<String>,
+    pub autoscroll: bool,
     pub preedit: String,
+}
+
+// Editor pointer and keyboard events share one queue. A complete drag, copy
+// and replacement can all arrive before the next frame.
+pub(crate) enum Edit {
+    Press([f32; 2]),
+    Extend([f32; 2]),
+    Input(Event),
 }
 
 pub(crate) struct Response {
@@ -135,8 +154,11 @@ impl Input {
         (kind == Kind::Eyedropper).then_some((id, rect, self.pointer?))
     }
 
-    fn hit(&self) -> Option<usize> {
+    pub fn hit(&self) -> Option<usize> {
         let pos = self.pointer?;
+        if self.sliding.is_some_and(|r| r.contains(pos)) {
+            return None;
+        }
         let exact = self.hits.iter().rposition(|(r, _)| r.contains(pos));
         if exact.is_some() || self.finger.is_none() {
             return exact;
@@ -206,6 +228,19 @@ impl Input {
             drag.end = point;
             return true;
         }
+        if let (Some(i), Some(point)) = (self.active, self.pointer)
+            && self.hits[i].1.is_editor()
+        {
+            if let Some((id, Edit::Extend(last))) = self.edits.last_mut()
+                && *id == i
+            {
+                *last = point;
+            } else if !matches!(self.edits.last(),Some((id,Edit::Press(start))) if *id==i && *start==point)
+            {
+                self.edits.push((i, Edit::Extend(point)));
+            }
+            return true;
+        }
         if let (Some(i), Some([x, _])) = (self.active, self.pointer)
             && self.hits[i].1 == Kind::Slider
         {
@@ -218,7 +253,11 @@ impl Input {
     // Route events against the last displayed layout. A complete click can
     // arrive between redraws, so release must not depend on a pressed frame.
     pub fn event(&mut self, event: Event) -> bool {
+        if let Some(redraw) = self.canvas_event(&event) {
+            return redraw;
+        }
         match event {
+            Event::Pan(..) | Event::Zoom(_) => return false,
             Event::Touch { id, phase, x, y } => {
                 match phase {
                     TouchPhase::Start if self.finger.is_none() => {
@@ -253,13 +292,21 @@ impl Input {
                     || self.push_drag(Drag::Move([x, y]))
                     || self.drag_to_pointer()
                     || old != self.hit()
-                    || old
-                        .is_some_and(|id| matches!(self.hits[id].1, Kind::Drag | Kind::Viewport));
+                    || old.is_some_and(|id| {
+                        matches!(self.hits[id].1, Kind::Drag | Kind::Viewport | Kind::Canvas)
+                    });
             }
             Event::Leave => {
                 self.pointer = None;
             }
             Event::Down => {
+                if let (Some(r), Some(pos)) = (self.sliding, self.pointer)
+                    && r.contains(pos)
+                {
+                    self.active = None;
+                    self.settle_page = true;
+                    return true;
+                }
                 if self.pointer.is_some_and(|p| self.bars.press(p)) {
                     self.active = None;
                     return true;
@@ -285,12 +332,13 @@ impl Input {
                     return true;
                 }
                 self.focus(self.active, false);
-                if let Some(i) = self.active
-                    && let Some(editor) = self.editors.get_mut(&i)
+                if let (Some(i), Some(point)) = (self.active, self.pointer)
+                    && self.hits[i].1.is_editor()
                 {
-                    editor.click = self.pointer;
+                    self.edits.push((i, Edit::Press(point)));
+                } else {
+                    self.drag_to_pointer();
                 }
-                self.drag_to_pointer();
             }
             Event::Up => {
                 if self.bars.dragging() {
@@ -306,9 +354,12 @@ impl Input {
                 }
                 if let Some(i) = self.active.take()
                     && Some(i) == self.hit()
-                    && self.hits[i].1 == Kind::Button
                 {
-                    self.clicks.push(i);
+                    let (rect, kind) = self.hits[i];
+                    self.activation = Some(rect);
+                    if kind == Kind::Button {
+                        self.clicks.push(i);
+                    }
                 }
             }
             Event::Blur => {
@@ -338,7 +389,12 @@ impl Input {
                 };
                 self.focus(Some(i), true);
             }
-            Event::Key(Key::Escape) => self.focus(None, false),
+            Event::Key(Key::Escape) => {
+                if self.shortcuts.contains(&Key::Escape) && self.ime.is_none() {
+                    self.pressed.push(Key::Escape);
+                }
+                self.focus(None, false);
+            }
             Event::Key(key)
                 if self.shortcuts.contains(&key)
                     && self.focus.is_none_or(|id| {
@@ -361,9 +417,12 @@ impl Input {
                         if matches!(event, Event::Key(Key::Enter)) {
                             self.focus(None, false);
                         }
-                        self.edits.push((i, event));
+                        self.edits.push((i, Edit::Input(event)));
                     }
-                    (Kind::Button, Event::Key(Key::Enter | Key::Space)) => self.clicks.push(i),
+                    (Kind::Button, Event::Key(Key::Enter | Key::Space)) => {
+                        self.activation = Some(self.hits[i].0);
+                        self.clicks.push(i);
+                    }
                     (Kind::Slider | Kind::Drag, Event::Key(k)) => self.keys.push((i, *k)),
                     _ => return false,
                 }
@@ -374,6 +433,12 @@ impl Input {
 
     pub fn begin(&mut self) {
         self.bars.begin(self.pointer.unwrap_or([f32::NAN; 2]));
+        if self.edits.is_empty()
+            && let (Some(i), Some(point)) = (self.active, self.pointer)
+            && self.editors.get(&i).is_some_and(|e| e.autoscroll)
+        {
+            self.edits.push((i, Edit::Extend(point)));
+        }
         self.hits.clear();
         self.shortcuts.clear();
         self.delay = None;
@@ -391,7 +456,9 @@ impl Input {
         }
         Response {
             id,
-            hover: self.pointer.is_some_and(|p| rect.contains(p)),
+            hover: self
+                .pointer
+                .is_some_and(|p| rect.contains(p) && !self.sliding.is_some_and(|r| r.contains(p))),
             pressed: self.active == Some(id),
             clicked: clicked.is_some(),
             focused,
@@ -424,6 +491,9 @@ impl Input {
             .retain(|id, _| Some(*id) == self.focus && self.hits[*id].1.is_editor());
         self.clicks
             .retain(|&id| id < self.hits.len() && self.hits[id].1 == Kind::Button);
+        self.activation = None;
+        self.settle_page = false;
+        self.canvas.end(&self.hits);
         self.drags.clear();
         self.keys.clear();
         self.files.clear();

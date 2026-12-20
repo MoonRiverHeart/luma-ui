@@ -163,6 +163,17 @@ impl Channel {
         color: Rgba,
         active: bool,
     ) {
+        self.paint_grip(p, rect, t, color, u8::from(active) as f32)
+    }
+
+    fn paint_grip(
+        self,
+        p: &mut impl ControlPainter,
+        rect: Rect,
+        t: Theme,
+        color: Rgba,
+        emphasis: f32,
+    ) {
         let radius = 10_f32.min(rect.h / 2.).min((rect.w / 2. - 0.5).max(0.));
         if radius <= 0. {
             return;
@@ -206,8 +217,8 @@ impl Channel {
         p.circle(
             cx,
             rect.cy(),
-            radius,
-            if active { t.accent } else { t.border },
+            (radius + emphasis).min(rect.h * 0.5),
+            mix(t.border, t.accent, emphasis.min(1.)),
         );
         p.circle(cx, rect.cy(), radius * 0.82, t.surface);
         p.circle(cx, rect.cy(), radius * 0.56, color.rgb());
@@ -304,7 +315,17 @@ impl Ui<'_> {
                 ui.slider_with(&mut value, 0.0..=1.0, |ui, rect, fraction, active| {
                     let mut color = state.color;
                     color.set(channel, fraction);
-                    channel.paint(&mut ui.paint, rect, ui.theme, color, active);
+                    if ui.motion_mode() == crate::MotionMode::Expressive {
+                        let grab = ui
+                            .input
+                            .active
+                            .is_some_and(|i| i + 1 == ui.input.hits.len());
+                        let (h, d) =
+                            ui.react(crate::motion::Role::Slider, rect, active, grab, false);
+                        channel.paint_grip(&mut ui.paint, rect, ui.theme, color, h + 1.5 * d);
+                    } else {
+                        channel.paint(&mut ui.paint, rect, ui.theme, color, active);
+                    }
                 })
             }) {
                 state.color.set(channel, value);

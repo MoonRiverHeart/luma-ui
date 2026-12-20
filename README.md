@@ -4,18 +4,66 @@
 
 用 Rust 写的轻量即时模式 UI。桌面窗口和移动端视图共用一套控件、布局和绘制代码。状态保存在普通 Rust 变量里，控件接收可变引用，按钮在触发时返回 `true`。
 
-![Luma UI 浅色预览](docs/preview.png)
+![Luma UI 桌面应用](docs/luma.png)
 
-[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面示例](demo/main.rs) · [百万星表压测](docs/atlas.md) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
+[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面入口](desktop/main.rs) · [百万星表压测](docs/atlas.md) · [视频画布](#视频画布) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
 
 **按 F6 切换 Paper / Classic** · [风格接口与自定义示例](#切换风格) · [下载最新版](https://github.com/MoonRiverHeart/luma-ui/releases/latest)
+
+## 启动方式
+
+桌面版打包成一个 `luma` 程序，Windows 下是 `luma.exe`。打开后直接进入无系统标题栏的交互窗口。点击左上角的 Luma 图标查看全部示例，或从导航栏切换十个页面。手机和电脑共用[页面清单与图标](demo/navigation.rs)。
+
+拖动顶部空白处移动窗口，双击最大化或还原，拖动四边或四角调整大小。右上角依次为最小化、最大化或还原、关闭。Linux 构建完整应用需安装 pkg-config 和 ALSA 开发包。单独使用 `luma-ui` 基础库不会引入播放器和 Agent 依赖。
+
+```sh
+cargo run --locked --release
+cargo run --locked --release -- --demo all
+cargo run --locked --release -- --demo workbench --snapshot preview.png
+```
+
+[桌面命令行入口](docs/desktop.md)列出所有页面。仅在明确指定 `--headless` 或 `--snapshot` 时单帧离屏渲染。Atlas 压测和 `motion_probe` 仍可独立运行。
+
+框架用户可以调用 `Window::new(...).frameless().run_app(app)`，在 `WindowApp::toolbar` 中放置导航和工具按钮。窗口按钮、拖动和缩放由框架处理。用 `ui.content_bounds()` 布局正文。桌面示例用 `fit_layout([1080, 764]).min_size([720, 480])` 在小屏幕上等比缩放布局和输入坐标。`Window::render_app_once` 可在离屏测试中复用工具栏。
+
+## 视频画布
+
+桌面点 **视频** 或运行 `cargo run --release --locked -- --demo video`。手机点导航栏的 **视频**。视频按来源交错密排。圆圈移近标题、按钮、状态文字与缩放控件时会让开，空隙里仍可显示视频。
+
+| 色环 | 来源 |
+| --- | --- |
+| 蓝色 | 系统推荐 |
+| 橙色 | 当前热门 |
+| 玫红 | 我喜欢的 |
+| 青绿 | 我的关注 |
+
+- **筛选**　点顶部的来源只看这一类，再点一次恢复混排。点另一个来源直接切换。点 **总览** 清除筛选并查看四个分区。每个来源最多显示 20 条，点 **刷新** 换一批。
+- **账号**　未登录时只展示公开列表。点 **登录**、**喜欢** 或 **关注** 后用哔哩哔哩客户端扫码确认。扫码成功后自动记住本机登录。重启后进入视频页会重新验证会话，断网不会删除登录记录，恢复网络后点 **刷新** 重试。点 **账号 → 退出登录** 清除本地会话和个人列表。关闭扫码页面会结束轮询。系统凭据库不可用时，账号页会提示仅本次登录有效。
+- **平移和缩放**　拖动平移，滚轮围绕指针缩放。触控板双指平移，捏合、Ctrl 加滚动或 Ctrl / Cmd 加 `+`、`-` 缩放。触屏支持单指惯性拖动和双指缩放。靠近边界时，外侧圆圈向内侧邻居靠拢，按两者间可用的空隙调整直径，保持完整且互不遮挡。比例低于 34% 时淡入分区，22% 时隐藏单条视频。
+- **方向混排**　默认向下拖动增加推荐，向上增加热门，向左增加喜欢，向右增加关注。对应来源有数据时，新进入的圆圈逐渐偏向该来源。点 **设置** 中的方向按钮可交换来源。单选筛选优先于方向混排。
+- **外观**　顶部 **深色** 开关切换配色。**设置 → 特效** 默认开启，水流背景按当前可见视频的来源比例配色。可单独切换 **光影流动** 或 **圆圈阴影**。减少动效模式下背景静止，**重置** 恢复默认画布设置。
+- **看标题**　上弧显示标题，下弧显示 UP 主和播放量。放大时外圈保持 30 个逻辑像素的宽度，封面按需加载高清图。长按圆圈之间的空白处约 0.36 秒可暂时改看文字，松开恢复图片。封面加载中或获取失败时也会显示文字，小圆仅显示来源。
+- **播放**　点击封面，播放器从点击位置以正圆向外展开，直到盖住画布最远的角。窗口大小、顶部工具栏和移动端导航保持不变。点 **返回** 或在桌面按 Esc，圆形收回到原来的点击位置。标准模式展开 300 毫秒，高动效模式 440 毫秒，减少动效模式直接切换。点画面或按空格播放、暂停，拖动进度条跳转，点 **弹幕** 开关滚动、顶部和底部弹幕。
+- 视频使用原生解码。桌面需要 [libmpv 运行库](docs/desktop.md#视频画布)，移动端使用系统播放器。Rust 获取公开视频首个分集的单段 MP4 和弹幕，登录凭据仅用于验证账号和获取列表，命令行预览不读取已保存的登录。播放受内容授权、地区、可用格式和网络限制，暂不支持多段、音视频分离的 DASH 或付费内容。弹幕接口返回的是有限列表。
+
+账号交互参考 [PiliPlus 的登录流程](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/main/lib/http/login.dart)。这里使用 [Web 扫码流程](https://github.com/bilibili-plugins/bilibili-api-collect/blob/master/docs/login/login_action/QR.md)，无须在应用中输入密码。列表接口可能变化，刷新失败会保留已有列表。网络、二维码和图片解码放在示例子包 [luma-video](demo/video/src/lib.rs) 中。
+
+在窗口状态中保留 `VideoMap::default()`。用 `show_canvas` 绘制画布，画完固定导航后调用 `show_player` 和 `native_player`。通过 `take_stream` 接收一次性媒体地址，用 `playback` 回报时间、时长和播放状态，通过 `take_command` 读取播放、暂停和定位请求。系统返回操作调用 `close_player`，离开页面调用 `suspend` 释放图层。参见[时间轴和控制条](demo/video/src/media.rs)、[桌面宿主](desktop/playback.rs)及[移动端接入](mobile/README.md#视频与手势)。
+
+画布通过 [Ui::canvas_input](src/canvas.rs) 读取平移、缩放锚点和轻触。[Painter::layer、arc_text 和 circular_sprites](src/paint/layers.rs) 缓存弧形文字并混合外圈。可选的 `parallel-raster` 功能在大画布移动时用最多三个后台线程分区绘制。
+
+```sh
+cargo test --release --locked -p luma-video canvas_benchmark -- --ignored --nocapture
+```
+
+压测使用本地生成的图案和预热后的缓存，逐帧注入平移与缩放事件。每轮计时 240 帧，报告平均 FPS、P95、P99、最慢帧、超过 5 毫秒的帧数和像素采样变化次数。200 FPS 对应每帧 5 毫秒。测试不含网络、首次加载、视频解码和系统合成，实际刷新率受显示设备限制。
 
 ## Luma Agent
 
 ![Luma Agent 任务模式](docs/agent-harness.png)
 
 ```sh
-cargo run --locked --release --features agent-harness --bin agent-harness
+cargo run --locked --release -- --demo agent
 ```
 
 先点「项目概览」再点「运行」，无需密钥即可查看当前工作区。也可以选用已登录的 Codex CLI，或勾选 OpenAI、Gemini 和 DeepSeek 组成团队。在「模型配置」为各个模型设置身份和工作要求。组长按身份拆分任务，成员交接成果、互相审查并修订，最后由组长验收。勾选「先看分工」可以在成员执行前检查计划。点击「团队看板」查看分工、审查意见与成果。
@@ -27,9 +75,9 @@ cargo run --locked --release --features agent-harness --bin agent-harness
 [Atlas](docs/atlas.md) 在内存中加载 100 万条模拟恒星记录，支持星表、图集、树形目录、拖动取色和属性编辑。点击「逐项压测」回放 24 项交互，查看各项的平均与最低 FPS、P95、P99、最慢帧和超过 5 毫秒的帧数。
 
 ```sh
-cargo run --locked --release --example atlas
-cargo run --locked --release --example atlas -- --bench --check > render.csv
-cargo run --locked --release --example atlas -- --window-bench --check > window.csv
+cargo run --locked --release -- --demo atlas
+cargo run --locked --release -- --bench --check > render.csv
+cargo run --locked --release -- --window-bench --check > window.csv
 ```
 
 `--bench` 计时至 CPU 绘制完成，`--window-bench` 测量相邻两次窗口提交的间隔。`--check` 要求每个正式样本都在 5 毫秒内完成。物理显示帧率还受屏幕刷新率与合成器限制。[测量方法与结果](docs/atlas.md)
@@ -41,8 +89,8 @@ cargo run --locked --release --example atlas -- --window-bench --check > window.
 ![Luma 工作台](docs/workbench.png)
 
 ```sh
-cargo run --locked --release --example workbench
-cargo run --locked --features snapshot --example workbench -- --snapshot workbench.png
+cargo run --locked --release -- --demo workbench
+cargo run --locked -- --demo workbench --snapshot workbench.png
 ```
 
 | 模块 | 即时模式入口 | 自绘宿主可直接使用的行为 |
@@ -67,12 +115,12 @@ cargo run --locked --features snapshot --example workbench -- --snapshot workben
 
 ### 在视口中预览 RGBA 颜色
 
-打开[发布页](https://github.com/MoonRiverHeart/luma-ui/releases/latest)，解压桌面包后运行 `rgba`，Windows 下运行 `rgba.exe`。在手机示例首页点 **RGBA**，点 **风景** 返回。也可以从源码运行[桌面入口](demo/rgba/main.rs)和[跨平台界面](demo/rgba/preview.rs)。
+打开[发布页](https://github.com/MoonRiverHeart/luma-ui/releases/latest)，使用本版桌面包时在顶部导航选择 RGBA。在手机示例首页点 **RGBA**，点 **风景** 返回。也可以从源码运行[桌面入口](demo/rgba/main.rs)和[跨平台界面](demo/rgba/preview.rs)。
 
 ~~~sh
-cargo run --locked --release --features screen-picker --bin rgba
+cargo run --locked --release -- --demo rgba
 # 无窗口时将第一帧保存为 PNG
-cargo run --locked --release --features screen-picker --bin rgba -- --snapshot rgba.png
+cargo run --locked --release -- --demo rgba --snapshot rgba.png
 ~~~
 
 ![RGBA 示例，左侧是带标记的 16:9 视口，右侧是四个通道、预设和合成结果](docs/rgba.png)
@@ -174,9 +222,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Android、iOS 和鸿蒙
 
-移动端示例共用 [Rust 界面](mobile/src/app.rs)。背景铺满屏幕，顶部显示系统状态栏，图标颜色随深浅主题切换。控件避开状态栏、刘海和挖孔。顶部可切换风景和 [RGBA 调色板](docs/rgba-android.png)。竖屏时，风景画布随屏幕增高，设置面板靠近底部。横屏时，两者并排显示。下图来自 Android 15 模拟器。
+移动端示例共用 [Rust 界面](mobile/src/app.rs)。竖屏用底部导航，横屏宽度足够时自动切换到左侧。点 **全部** 查看风景、RGBA、音乐、星表、工作台、时间线、计数器、Agent、动效检测和视频。顶部切换高动效、Paper / Classic 和深浅色。控件避开系统状态栏和挖孔。
 
-<img src="docs/android.png" alt="竖屏浅色界面" width="22%"> <img src="docs/android-wide.png" alt="横屏深色界面" width="73%">
+<img src="docs/android.png" alt="风景与底部导航" width="29%"> <img src="docs/android-demos.png" alt="全部十个示例" width="29%"> <img src="docs/android-workbench.png" alt="手机工作台" width="29%">
+
+<img src="docs/android-wide.png" alt="Android 横屏侧栏" width="90%">
 
 | 平台 | 入口 | 验证范围 |
 | --- | --- | --- |
@@ -184,14 +234,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | iOS 15+ | [UIKit 和 SwiftUI](mobile/ios) | 提供未签名 IPA、ARM64 模拟器应用和 Swift Package，未做真机测试 |
 | HarmonyOS NEXT | [ArkUI 和 N-API](mobile/harmony) | 提供 DevEco 工程，已用 OpenHarmony API 15 编译未签名 HAP，未上机 |
 
-[构建和嵌入指南](mobile/README.md)包含各平台的工具链、命令和限制。移动端目前演示基础控件，音乐播放器使用桌面音频和文件对话框。
+[构建和嵌入指南](mobile/README.md)包含各平台的工具链、命令和限制。移动版针对触屏重新排版。音乐页可播放六首内置公版曲谱，文件导入保留在桌面端。Agent 使用内置的示例源码执行本地任务。
 
 ## Luma Music 播放器
 
 ![播放器](docs/player.png)
 
 ```sh
-cargo run --release --features player --bin player
+cargo run --release -- --demo player
 ```
 
 启动后按空格试听。六首示范曲由 Rust 读取公版 MIDI 并实时合成，曲谱和封面都随程序打包，离线即可运行。[曲目、版本和封面来源](player/assets/SOURCES.md)
@@ -202,7 +252,7 @@ cargo run --release --features player --bin player
 - 点击爱心收藏，点「我喜欢」筛选。列表超过 6 首时可滚动或翻页。随机播放保留本轮顺序，上一步会回到上一首。循环按钮可切换列表循环、单曲循环和不循环。
 - 播放列表和收藏仅保留在本次运行中。导入曲目按文件名显示，支持 `艺术家 - 曲名` 命名，封面从内置插画中轮换。
 
-`player` 是可选功能，基础框架不会引入音频依赖。Linux 编译播放器需要 pkg-config 和 ALSA 开发包，Fedora 对应 `alsa-lib-devel`，Debian / Ubuntu 对应 `libasound2-dev`。使用系统文件选择器需要桌面文件选择门户或 Zenity。
+播放器属于桌面应用，基础框架不会引入音频依赖。Linux 编译播放器需要 pkg-config 和 ALSA 开发包，Fedora 对应 `alsa-lib-devel`，Debian / Ubuntu 对应 `libasound2-dev`。使用系统文件选择器需要桌面文件选择门户或 Zenity。
 
 [界面](player/main.rs) · [本地解码和播放队列](player/audio.rs) · [钢琴合成](player/piano.rs) · [封面与图标](player/art.rs)
 
@@ -212,7 +262,7 @@ cargo run --release --features player --bin player
 
 ```sh
 cargo run --release
-cargo run --release --example counter
+cargo run --release -- --demo counter
 ```
 
 在右侧输入标题、切换配色、拖动滑块，左侧画布会同步更新。「随机风景」更换山形和光源高度，「重置」还原画面并保留深浅色偏好。
@@ -222,7 +272,7 @@ cargo run --release --example counter
 默认使用纸墨（Paper）。胶囊按钮、圆形复选框、色板和分段选择共用轮廓规则。桌面标题优先使用系统衬线字体，缺字时回退。移动示例使用内嵌字体。风格和深浅色可以独立选择。
 
 - **桌面**。在任意示例中按 **F6** 切换 Paper 和 [Classic](docs/classic.png)。也可点击组件预览顶部的风格按钮。
-- **手机**。在风景首页点顶部的 **Paper** 或 **Classic**。风格随视图保留，旋转屏幕或切换 RGBA 页面时继续生效。重新启动应用后恢复 Paper。
+- **手机**。在任一示例页点顶部的 **Paper** 或 **Classic**。风格随视图保留，旋转屏幕或切换 RGBA 页面时继续生效。重新启动应用后恢复 Paper。
 
 ### 定义自己的 Style
 
@@ -314,7 +364,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 预览与拾取 | `viewport`、`image_viewport`、`Viewport::pick`、`Viewport::project` |
 | 列表 | `scroll_list`、`scroll_position`、`StickyList`、`fold_header` |
 | 时间线 | `timeline_item`、`timeline_card`、`HoverDelay` |
-| 控件动效与窗口边框 | `control_motion`、`set_control_animations`、`window_frame` |
+| 控件动效与窗口边框 | `set_motion_mode`、`animate_rect`、`transition_page`、`control_motion`、`window_frame` |
 | 布局 | `row`、`panel`、`at`、`take`、`space`、`separator` |
 | 自定义控件 | 用 `ui.take(高度)` 预留位置，用 `ui.clickable` 处理点击，用 `ui.paint` 绘制 |
 | 风格 | `ui.style()`、`ui.set_style(style)`、`ui.dark_mode(dark)` |
@@ -323,7 +373,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 用 Tab 或 Shift + Tab 切换焦点，Enter 或空格触发按钮，方向键调整滑块。输入框支持输入法预编辑和提交、左右移动、Home、End、删除及 Ctrl / Cmd + A 全选。
 
-`ui.input_line(rect, value, placeholder)` 提供无边框的单行输入。`ui.input_multiline` 支持自动折行、上下移动、光标跟随与 Shift + Enter 换行。两者都返回 `EditResponse`，可读取 `changed`、`focused`、`submitted`。在全选后按 Ctrl / Cmd + C 时，`copied` 通知应用将当前字段值写入剪贴板。启用桌面可选特性 `clipboard` 后，可用 Ctrl / Cmd + V 粘贴，单行输入将换行和制表符转为空格。
+`ui.input_line(rect, value, placeholder)` 提供无边框的单行输入。`ui.input_multiline` 支持自动折行、上下移动、光标跟随与 Shift + Enter 换行。两者都返回 `EditResponse`，可读取 `changed`、`focused`、`submitted`。
+
+在输入框里按住鼠标左键拖动即可选中任意一段文字。可以反向拖选、跨行拖选，拖到边缘外会继续滚动。左右键将选区收拢到对应端点，退格或 Delete 删除选区，输入或粘贴会替换选区。按字素划分边界，组合表情不会被截断。
+
+`EditResponse::selection` 返回有序的 UTF-8 字节范围 `Some((start, end))`，可以直接读取 `&value[start..end]`。按 Ctrl / Cmd + C 时，`copied` 表示有选区被复制。自定义宿主用 `ui.take_copied_text()` 或绘制后的 `ctx.take_copied_text()` 获取复制那一刻的文字。桌面启用 `clipboard` 后自动与系统剪贴板同步，Ctrl / Cmd + V 粘贴到单行时会将换行和制表符转为空格。
 
 在自绘文字区域调用 `ui.text_drag(rect)` 获取按下、拖动和释放位置，覆盖在上面的按钮应在其后注册。启用 `rich-text` 后，用 `rich::Selection::hit` 将横坐标转换为字素边界，用原文的字节偏移保存选区。通过 `highlight` 将其投影到换行后的各行，收到 `ui.shortcut(Key::Copy)` 时再提取原文。[对话选区示例](harness/view/transcript.rs)
 
@@ -334,18 +388,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 [任务记录示例](examples/activity.rs)把时间线、可拖动滚动条、吸顶分组、关键词高亮和配色盘组合在同一个窗口里。
 
 ```sh
-cargo run --locked --example activity --features rich-text
+cargo run --locked -- --demo activity
 ```
 
 - 普通窗口直接调用 `ui.scroll_list`，传入首行、总行数和可见行数。自定义窗口可用 `Scrollbars` 优先捕获鼠标拖动。每帧在布局前调用 `begin`，在内容上方调用 `paint`。
 - 用 `StickyList` 包装筛选和折叠后的行索引。将 `capacity()` 传给滚动条，绘制 `window()` 返回的可选标题和可见切片。折叠状态由应用按分组 ID 保存。
 - `rich-text` 为可选功能，支持关闭默认桌面依赖。用 `rich::ranges` 按显示列换行，保留中文、组合字符和表情的字素边界。每个逻辑行只需匹配一次关键词和正则搜索，所有样式区间都使用原文 UTF-8 字节偏移。
 - `RichText::draw` 按基础样式、语法区间、关键词、搜索底色的顺序绘制。可直接填写 `syntax` 并跳过关键词匹配来保留原始格式。跨帧复用 `Mono` 字形缓存，应用通过 `SymbolFont` 补充私用区图标。
-- `ui.control_motion` 为自绘控件提供悬停和按下的过渡值，状态按窗口和位置隔离。`ui.window_frame` 在客户区内绘制像素对齐的边框，不占用布局空间。
+- `ui.pressable` 给自绘按钮提供按压后的绘制矩形与连续反馈值，`ui.row_action` 给列表行提供悬停和按压力度。`ui.clickable` 保留基础命中行为，`ui.control_motion` 可单独读取过渡值。`ui.window_frame` 在客户区内绘制像素对齐的边框，不占用布局空间。
 
 ## 动画和窗口缩放
 
-开关、复选框、分段选择和深浅主题会平滑过渡。按钮的悬停和按下、滑块的悬停都有过渡，滑块位置直接跟随指针。自定义控件可以用 `ui.animate(target, duration)` 插值，首次绘制直接显示目标值，中途反向时从当前位置继续。每帧保持调用顺序稳定。动画完成后停止请求新帧。
+点击桌面导航右侧或手机顶部的 **高动效** 切换模式。超窄屏可以在「全部」页找到开关。按钮悬停时略微抬起，按下时内收，松开后回弹。列表只改变行内底色、缩进或节点大小。开关的拨块沿运动方向拉伸，复选框逐笔勾选，滑块只调整轨道和滑块头。试着在几个页面间来回切换，或在「动效检测」中比较逐帧画面。
+
+| 模式 | 控件与页面的行为 |
+| --- | --- |
+| `MotionMode::Standard`（默认） | 基础控件平滑过渡，切页用短滑动 |
+| `MotionMode::Expressive` | 布局和标量使用临界阻尼弹簧。目标改变时保留当前位置与速度，切页滑动更舒展 |
+| `MotionMode::Reduced` | 直接显示目标状态，关闭切页、焦点和点击动效 |
+
+可用 `Window::with_motion_mode` 或 `Context::with_motion_mode` 设定初始模式。运行中使用 `ui.set_motion_mode(mode)` 或 `MobileSurface::set_motion_mode(mode)`。高动效下，普通控件按调用位置和同处出现次序跟踪布局。自绘控件和会重新排序的列表建议用稳定的业务 ID，绘制与点击共用同一矩形。
+
+```rust
+use luma_ui::{Rect, Ui};
+
+fn card(ui: &mut Ui, id: u64, target: Rect) -> bool {
+    let rect = ui.animate_rect(("card", id), target);
+    let t = ui.theme;
+    ui.clickable_at(rect, |p, hot, _| {
+        p.control(rect, 12., if hot { t.hover } else { t.accent });
+    })
+}
+```
+
+在绘制页面之前调用一次 `ui.transition_page(page_index, body)`，将固定导航栏留在 `body` 之外。索引增加时新页面从右侧进入，返回时从左侧进入。连续切页会从上一帧合成画面继续。滑动途中按下内容区可直接结束过渡，避免误触尚未就位的控件。宿主应复用上一帧的像素缓冲。只在切页期间额外保留一份内容区 RGBA 快照，尺寸变化或过渡结束时释放。[桌面示例](desktop/main.rs) · [移动示例](mobile/src/app.rs)
+
+自定义标量可以用 `ui.animate(target, duration)`，每帧保持调用顺序稳定。滑块拖动、滚动条拖动和文字选择直接跟随指针。动画完成后停止请求新帧。
 
 桌面窗口默认按当前显示器报告的刷新率请求动画帧，读取失败时使用 16 毫秒。移动端默认由宿主安排下一次屏幕刷新。可以用 `Context::set_frame_interval` 显式调整间隔。使用自定义时钟时，在动画仍需推进的帧调用 `ui.request_animation_frame()`。普通延时任务继续使用 `ui.request_redraw_after(delay)`。
 
@@ -360,8 +438,8 @@ cargo run --locked --example activity --features rich-text
 ### 窗口缩放
 
 - 用 `ui.bounds()` 绘制铺满窗口的背景。用 `ui.content_bounds()` 布置需要跟随最大化和还原过渡的内容。原生窗口外框和最小化效果由操作系统控制。
-- 高成本图层可在 `ui.paint.is_resizing()` 为真时通过 `ui.paint.image_fit(rect, &cached)` 复用。连续拖动过程中合并尺寸事件，停止约 100 毫秒后按实际尺寸精绘。大幅跳变的内容过渡持续约 180 毫秒。
-- 桌面缩放系数达到 1.75 时，调整尺寸期间临时使用一半的横纵绘制分辨率。触摸或鼠标仍按窗口逻辑坐标命中。过渡结束后恢复原生分辨率。
+- 高成本图层可在 `ui.paint.is_resizing()` 为真时通过 `ui.paint.image_fit(rect, &cached)` 复用。连续拖动过程中合并尺寸事件，停止约 100 毫秒后按实际尺寸精绘。标准模式下大幅跳变的内容过渡持续约 180 毫秒。
+- 标准模式下桌面缩放系数达到 1.75 时，调整尺寸期间临时使用一半的横纵绘制分辨率。高动效模式保持原生分辨率，窗口连续改变目标时保留视口的位置和速度，子控件直接跟随视口。触摸或鼠标仍按窗口逻辑坐标命中。过渡结束后恢复原生分辨率。
 
 ## 渲染和边界
 
@@ -372,10 +450,10 @@ cargo run --locked --example activity --features rich-text
 
 ## GitHub Actions 构建与发布
 
-[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。本分支的桌面打包配置包含 `gallery`、`rgba`、`player`、`agent-harness`、`workbench`、`activity`、`counter` 和 `atlas`。
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。每个桌面压缩包只包含一个整合所有页面的可执行程序。
 
 1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
-2. **准备版本**。同步两个 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
+2. **准备版本**。同步三个 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
 3. **发布**。从 `main` 手动运行并勾选 `publish`，全部检查通过后创建对应标签和正式版。也可以直接推送匹配版本的 `vX.Y.Z` 标签触发发布，两种方式任选其一。已有版本不会被覆盖。
 
 发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供模拟器应用、未签名 IPA 和开发包，OpenHarmony 提供未签名 HAP。下载同一版本的十个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
@@ -385,7 +463,7 @@ cargo run --locked --example activity --features rich-text
 ```sh
 cargo test --workspace --all-features --all-targets
 cargo test --no-default-features
-cargo test --release --bin gallery frame_time -- --ignored --nocapture
+cargo test --release --bin luma frame_time -- --ignored --nocapture
 ```
 
 性能测试在预热后分别绘制 100 帧，输出中位数和第 95 百分位耗时。两组场景分别复用整幅风景、逐帧改变光源高度。结果只统计 CPU 离屏绘制，不含窗口呈现、首次加载字体或更换山形。
@@ -393,7 +471,7 @@ cargo test --release --bin gallery frame_time -- --ignored --nocapture
 在没有桌面的环境中也可以用示例生成预览图。
 
 ```sh
-cargo run --release --features snapshot -- preview.png
-cargo run --release --features snapshot -- dark.png --dark
-cargo run --release --features player --bin player -- --snapshot player.png
+cargo run --release -- --snapshot preview.png
+cargo run --release -- --snapshot dark.png --dark
+cargo run --release -- --demo player --snapshot player.png
 ```
