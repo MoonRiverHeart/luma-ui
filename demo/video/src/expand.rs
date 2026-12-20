@@ -173,8 +173,13 @@ impl VideoMap {
     }
     /// Draw after host chrome. A visible opaque player can skip the cover.
     pub fn show_player(&mut self, ui: &mut Ui, player_visible: bool) {
-        if self.fullscreen() {
-            if ui.shortcut(Key::Escape) {
+        if self.expansion.is_none() {
+            return;
+        }
+        let was_fullscreen = self.fullscreen();
+        let escape = ui.shortcut(Key::Escape);
+        if was_fullscreen {
+            if escape {
                 self.leave_fullscreen();
                 ui.request_redraw();
             } else {
@@ -198,7 +203,9 @@ impl VideoMap {
             e.backdrop = Some(ui.paint.snapshot());
         }
         ui.clickable_at(b, |_, _, _| {});
-        let escape = ui.shortcut(Key::Escape);
+        // A shortcut stays pressed for the whole frame. One key leaves
+        // exactly one level, even when the normal bar is redrawn immediately.
+        let escape = escape && !was_fullscreen;
         let back = Rect::new(safe.x + 10., safe.y + 6., 92., 34.);
         let mut hot = false;
         let clicked = arrived && ui.clickable_at(back, |_, over, down| hot = over || down);

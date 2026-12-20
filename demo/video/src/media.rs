@@ -308,6 +308,7 @@ pub(super) struct Session {
     fullscreen: bool,
     last_input: Instant,
     pointer: Option<[f32; 2]>,
+    waking: bool,
 }
 impl Session {
     fn start(video: VideoPlayer) -> Self {
@@ -345,6 +346,7 @@ impl Session {
             fullscreen: false,
             last_input: Instant::now(),
             pointer: None,
+            waking: false,
         }
     }
     fn clock(&self) -> f64 {
@@ -419,6 +421,13 @@ impl Session {
             && playing
             && !self.volume_popup
             && now.saturating_duration_since(self.last_input) >= timeout;
+        if hidden && tap.contact.is_some() {
+            self.waking = true;
+        }
+        let waking = self.waking;
+        if tap.contact.is_none() {
+            self.waking = false;
+        }
         if tap.hover != self.pointer || tap.tapped.is_some() || tap.contact.is_some() {
             self.pointer = tap.hover;
             self.last_input = now;
@@ -473,7 +482,7 @@ impl Session {
             false,
         );
         let outside = tap.tapped.is_some_and(|p| !bar.contains(p));
-        if button || (outside && !hidden && !self.volume_popup) || space {
+        if button || (outside && !hidden && !waking && !self.volume_popup) || space {
             self.command = Some(if playing {
                 PlayerCommand::Pause
             } else {
@@ -715,6 +724,35 @@ impl VideoMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn escape_leaves_fullscreen_before_closing_the_player() {
+        use luma_ui::{Context, Event, MotionMode};
+        let mut map = crate::tests::fixture();
+        let mut ctx = Context::default().with_motion_mode(MotionMode::Reduced);
+        let mut pixels = Pixmap::new(600, 440).unwrap();
+        let mut draw = |ctx: &mut Context, map: &mut VideoMap| {
+            ctx.render(&mut pixels, 1., |ui| map.show_app(ui, true));
+        };
+        draw(&mut ctx, &mut map);
+        for event in [Event::Move(300., 220.), Event::Down, Event::Up] {
+            ctx.event(event);
+        }
+        draw(&mut ctx, &mut map);
+        assert!(map.take_player().is_some());
+        let normal = map.player_area().unwrap();
+        let mut session = Session::new(mpsc::channel().1);
+        session.fullscreen = true;
+        map.media = Some(session);
+        draw(&mut ctx, &mut map);
+        assert_eq!(map.player_area().unwrap().y, 0.);
+        ctx.event(Event::Key(Key::Escape));
+        draw(&mut ctx, &mut map);
+        assert!(!map.fullscreen() && map.media.is_some());
+        assert_eq!(map.player_area(), Some(normal));
+        ctx.event(Event::Key(Key::Escape));
+        draw(&mut ctx, &mut map);
+        assert!(map.media.is_none() && map.player_area().is_none());
+    }
     #[test]
     fn volume_and_fullscreen_controls_work_on_both_bar_sizes() {
         use luma_ui::{Context, Event, TouchPhase};
