@@ -18,6 +18,9 @@ void luma_audio_read(uint32_t view, int16_t *dst, size_t count);
 // Take a validated public HTTPS media URL. Supply at least 4096 bytes.
 // Returns the length excluding the trailing NUL, or zero when idle.
 size_t luma_take_video(uint32_t view, char* dst, size_t capacity);
+// After taking the primary stream, optionally consume up to two alternatives.
+// Same buffer and length contract as luma_take_video. Zero ends the list.
+size_t luma_take_video_backup(uint32_t view, char* dst, size_t capacity);
 // Position native playback within the video canvas (logical pixels).
 // A top margin of zero removes the native video layer.
 float luma_video_left(uint32_t view);

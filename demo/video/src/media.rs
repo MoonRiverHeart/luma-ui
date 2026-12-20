@@ -3,6 +3,7 @@
 use super::{VideoMap, VideoPlayer, feed};
 use luma_ui::{Key, Pixmap, Rect, Text, Ui};
 use std::{
+    collections::VecDeque,
     io::Read,
     sync::mpsc,
     time::{Duration, Instant},
@@ -44,7 +45,36 @@ fn stream_url(s: &str) -> Option<String> {
     let https = format!("https://{url}");
     (https.len() < LIMIT).then_some(https)
 }
-fn resolve(video: VideoPlayer) -> Result<(String, u64, f32), &'static str> {
+#[derive(Default)]
+struct Sources {
+    primary: Option<String>,
+    backups: VecDeque<String>,
+}
+
+impl Sources {
+    fn from_part(part: &serde_json::Value) -> Result<Self, &'static str> {
+        let mut urls = VecDeque::new();
+        for url in std::iter::once(&part["url"])
+            .chain(part["backup_url"].as_array().into_iter().flatten())
+            .filter_map(serde_json::Value::as_str)
+            .filter_map(stream_url)
+        {
+            if !urls.contains(&url) {
+                urls.push_back(url);
+                if urls.len() == 3 {
+                    break;
+                }
+            }
+        }
+        let primary = urls.pop_front().ok_or("视频地址不可用")?;
+        Ok(Self {
+            primary: Some(primary),
+            backups: urls,
+        })
+    }
+}
+
+fn resolve(video: VideoPlayer) -> Result<(Sources, u64, f32), &'static str> {
     let bv = video.id();
     let agent = feed::client();
     let (info, _) = feed::get(
@@ -67,11 +97,7 @@ fn resolve(video: VideoPlayer) -> Result<(String, u64, f32), &'static str> {
         .as_array()
         .filter(|p| p.len() == 1)
         .ok_or("该视频不提供公开的单段 MP4")?;
-    let url = std::iter::once(&parts[0]["url"])
-        .chain(parts[0]["backup_url"].as_array().into_iter().flatten())
-        .filter_map(serde_json::Value::as_str)
-        .find_map(stream_url)
-        .ok_or("视频地址不可用")?;
+    let sources = Sources::from_part(&parts[0])?;
     let dims = &info["dimension"];
     let width = dims["width"].as_u64().unwrap_or(16) as f32;
     let height = dims["height"].as_u64().unwrap_or(9) as f32;
@@ -80,7 +106,7 @@ fn resolve(video: VideoPlayer) -> Result<(String, u64, f32), &'static str> {
     } else {
         width / height.max(1.)
     };
-    Ok((url, cid, aspect.clamp(0.25, 4.)))
+    Ok((sources, cid, aspect.clamp(0.25, 4.)))
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
@@ -177,7 +203,7 @@ fn comments(cid: u64) -> Option<Vec<Comment>> {
 }
 
 enum Reply {
-    Media(Result<(String, f32), &'static str>),
+    Media(Result<(Sources, f32), &'static str>),
     Comments(Vec<Comment>),
 }
 
@@ -266,7 +292,7 @@ impl Timeline {
 
 pub(super) struct Session {
     rx: mpsc::Receiver<Reply>,
-    url: Option<String>,
+    sources: Sources,
     error: Option<&'static str>,
     timeline: Timeline,
     enabled: bool,
@@ -281,8 +307,8 @@ impl Session {
     fn start(video: VideoPlayer) -> Self {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || match resolve(video) {
-            Ok((url, cid, aspect)) => {
-                if tx.send(Reply::Media(Ok((url, aspect)))).is_ok()
+            Ok((sources, cid, aspect)) => {
+                if tx.send(Reply::Media(Ok((sources, aspect)))).is_ok()
                     && let Some(comments) = comments(cid)
                 {
                     let _ = tx.send(Reply::Comments(comments));
@@ -294,7 +320,7 @@ impl Session {
         });
         Self {
             rx,
-            url: None,
+            sources: Sources::default(),
             error: None,
             timeline: Default::default(),
             enabled: true,
@@ -317,8 +343,8 @@ impl Session {
     fn draw(&mut self, ui: &mut Ui, stage: Rect, frame: Option<&Pixmap>, bottom: f32) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
-                Reply::Media(Ok((url, aspect))) => {
-                    self.url = Some(url);
+                Reply::Media(Ok((sources, aspect))) => {
+                    self.sources = sources;
                     self.aspect = aspect;
                 }
                 Reply::Media(Err(e)) => self.error = Some(e),
@@ -474,7 +500,11 @@ impl VideoMap {
         }
     }
     pub fn take_stream(&mut self) -> Option<String> {
-        self.media.as_mut()?.url.take()
+        self.media.as_mut()?.sources.primary.take()
+    }
+    /// The normal stream stays one-shot for hosts that poll it every frame.
+    pub fn take_backup_stream(&mut self) -> Option<String> {
+        self.media.as_mut()?.sources.backups.pop_front()
     }
     pub fn take_command(&mut self) -> Option<PlayerCommand> {
         self.media.as_mut()?.command.take()
@@ -509,6 +539,33 @@ impl VideoMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fallbacks_are_validated_distinct_and_bounded() {
+        let sources = Sources::from_part(&serde_json::json!({
+            "url": "http://a.bilivideo.com/v.mp4?sig=%2F",
+            "backup_url": [
+                "https://a.bilivideo.com/v.mp4?sig=%2F",
+                "https://untrusted.example/v.mp4",
+                "http://b.bilivideo.com/v.mp4",
+                "https://c.bilivideo.com/v.mp4",
+                "https://d.bilivideo.com/v.mp4"
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            sources.primary.as_deref(),
+            Some("https://a.bilivideo.com/v.mp4?sig=%2F")
+        );
+        assert_eq!(
+            sources.backups,
+            [
+                "https://b.bilivideo.com/v.mp4",
+                "https://c.bilivideo.com/v.mp4"
+            ]
+        );
+        assert!(Sources::from_part(&serde_json::json!({"url":"file:///v.mp4"})).is_err());
+    }
+
     #[test]
     fn rejects_non_media_and_untrusted_hosts() {
         for bad in [
@@ -594,8 +651,8 @@ mod tests {
         )
         .unwrap();
         let p = VideoPlayer::bilibili(items["list"][0]["bvid"].as_str().unwrap()).unwrap();
-        let (url, cid, aspect) = resolve(p).unwrap();
-        assert!(stream_url(&url).is_some());
+        let (sources, cid, aspect) = resolve(p).unwrap();
+        assert!(stream_url(&sources.primary.unwrap()).is_some());
         let items = comments(cid).expect("comments");
         println!(
             "Public MP4 metadata, ratio {aspect:.2}, {} comments",

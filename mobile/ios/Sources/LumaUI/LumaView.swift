@@ -12,12 +12,14 @@ public final class LumaView: UIView {
     private var audio: AVAudioEngine?
     private var player: AVPlayer?
     private var movie: AVPlayerLayer?
+    private var videoSource: VideoResourceLoader?
     private var playerURL = [CChar](repeating: 0, count: 4096)
 
     private func reportVideo() {
         guard let player, let item = player.currentItem else { return }
-        if item.status == .failed {
+        if item.status == .failed || player.status == .failed {
             luma_video_status(handle, 0, 0, 4)
+            removePlayer()
             return
         }
         guard movie?.isReadyForDisplay == true else { return }
@@ -37,9 +39,18 @@ public final class LumaView: UIView {
             return
         }
         if player == nil {
-            guard luma_take_video(handle, &playerURL, 4096) > 0,
-                  let url = URL(string: String(cString: playerURL)) else { return }
-            let native = AVPlayer(url: url)
+            guard luma_take_video(handle, &playerURL, 4096) > 0 else { return }
+            var sources = [URL(string: String(cString: playerURL))].compactMap { $0 }
+            while luma_take_video_backup(handle, &playerURL, 4096) > 0 {
+                if let url = URL(string: String(cString: playerURL)) { sources.append(url) }
+            }
+            guard let source = VideoResourceLoader(sources: sources) else {
+                luma_video_status(handle, 0, 0, 4)
+                setNeedsDisplay()
+                return
+            }
+            videoSource = source
+            let native = AVPlayer(playerItem: AVPlayerItem(asset: source.asset()))
             let video = AVPlayerLayer(player: native)
             video.backgroundColor = UIColor.black.cgColor
             video.videoGravity = .resizeAspect
@@ -74,6 +85,8 @@ public final class LumaView: UIView {
 
     private func removePlayer() {
         player?.pause()
+        videoSource?.stop()
+        videoSource = nil
         movie?.removeFromSuperlayer()
         movie = nil
         player = nil
@@ -125,6 +138,7 @@ public final class LumaView: UIView {
     deinit {
         wake?.cancel()
         audio?.stop()
+        videoSource?.stop()
         movie?.removeFromSuperlayer()
         luma_destroy(handle)
     }

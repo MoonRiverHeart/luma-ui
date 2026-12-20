@@ -197,10 +197,39 @@ pub unsafe extern "C" fn luma_take_video(
     dst: *mut std::ffi::c_char,
     capacity: usize,
 ) -> usize {
+    // SAFETY: forwarded buffer and capacity have the same contract.
+    unsafe { copy_video_url(id, dst, capacity, false) }
+}
+
+/// # Safety
+/// A non-null destination must be writable for capacity bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn luma_take_video_backup(
+    id: u32,
+    dst: *mut std::ffi::c_char,
+    capacity: usize,
+) -> usize {
+    // SAFETY: forwarded buffer and capacity have the same contract.
+    unsafe { copy_video_url(id, dst, capacity, true) }
+}
+
+unsafe fn copy_video_url(
+    id: u32,
+    dst: *mut std::ffi::c_char,
+    capacity: usize,
+    backup: bool,
+) -> usize {
     if dst.is_null() || capacity < 4096 {
         return 0;
     }
-    let Some(Some(url)) = with_view(id, |v| v.app.demos.video.take_stream()) else {
+    let Some(Some(url)) = with_view(id, |v| {
+        let map = &mut v.app.demos.video;
+        if backup {
+            map.take_backup_stream()
+        } else {
+            map.take_stream()
+        }
+    }) else {
         return 0;
     };
     if url.len() >= capacity {

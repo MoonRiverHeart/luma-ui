@@ -23,6 +23,11 @@ case "$1" in
         mobile/android/build.sh
         ;;
     ios)
+        mkdir -p target/ios
+        xcrun swiftc -swift-version 5 -parse-as-library \
+            mobile/ios/Sources/LumaUI/VideoResourceLoader.swift tests/ios/VideoSmoke.swift \
+            -o target/ios/video-smoke
+        target/ios/video-smoke
         rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
         mobile/ios/build.sh
         mobile/ios/package-app.sh
