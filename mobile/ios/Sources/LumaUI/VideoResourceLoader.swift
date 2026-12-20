@@ -72,7 +72,7 @@ final class VideoResourceLoader: NSObject, AVAssetResourceLoaderDelegate, URLSes
     private func request(_ url: URL, _ transfer: Transfer) -> URLRequest {
         var req = URLRequest(url: url)
         req.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
-        req.setValue("Mozilla/5.0 LumaUI/0.4.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("Mozilla/5.0 LumaUI/0.4.1", forHTTPHeaderField: "User-Agent")
         req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         let end = transfer.end.map { String($0 - 1) } ?? ""
         req.setValue("bytes=\(transfer.start)-\(end)", forHTTPHeaderField: "Range")

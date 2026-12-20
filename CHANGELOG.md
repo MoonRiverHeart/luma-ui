@@ -1,3 +1,17 @@
+# Luma UI v0.4.1
+
+2026-12-20
+
+### iOS 视频播放修复
+
+- 修复 iPhone 打开视频后提示“视频播放失败，请返回重试”的问题。首次加载和拖动进度条时，播放器都会附带应用标识和来源信息，按需读取 MP4 数据。
+- 主播放地址不可用时，自动尝试同一视频的备用地址。播放器继续使用 AVFoundation，视频请求不携带登录凭据。
+- 新增自动化播放测试。Apple 构建机使用本地静音测试片，验证主地址返回 403 后切换备用地址，并检查首帧、快进和回退。
+
+### 安装说明
+
+iPhone 请下载 `luma-ui-0.4.1-ios-unsigned.ipa` 并签名安装。另提供 ARM64 模拟器应用和 iOS 开发包。Android APK 使用临时测试签名，OpenHarmony HAP 未签名。[移动端安装说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.4.1/mobile/README.md)
+
 # Luma UI v0.4.0
 
 2026-12-20
