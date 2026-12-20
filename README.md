@@ -12,7 +12,14 @@
 
 ## 启动方式
 
-桌面版打包成一个 `luma` 程序，Windows 下是 `luma.exe`。打开后直接进入无系统标题栏的交互窗口。点击左上角的 Luma 图标查看全部示例，或从导航栏切换十个页面。手机和电脑共用[页面清单与图标](demo/navigation.rs)。
+同一版本提供两个可独立安装的应用，桌面均为无系统标题栏窗口。Windows 的程序名带 `.exe`，macOS 可直接打开应用包。
+
+| 应用 | 发布包前缀 | 桌面入口 | 内容 |
+| --- | --- | --- | --- |
+| <img src="icons/demo.png" width="36" alt=""> Luma UI | `luma-ui-` | `demo_app` | 九个[控件示例](demo/navigation.rs)，点左上角图标查看目录 |
+| <img src="icons/video.png" width="36" alt=""> Luma Video | `luma-video-` | `video_app` | 视频画布、评论、原生播放和弹幕 |
+
+从源码运行控件示例时，Cargo 二进制名为 `luma`。
 
 拖动顶部空白处移动窗口，双击最大化或还原，拖动四边或四角调整大小。右上角依次为最小化、最大化或还原、关闭。Linux 构建完整应用需安装 pkg-config 和 ALSA 开发包。单独使用 `luma-ui` 基础库不会引入播放器和 Agent 依赖。
 
@@ -28,7 +35,7 @@ cargo run --locked --release -- --demo workbench --snapshot preview.png
 
 ## 视频画布
 
-桌面点 **视频** 或运行 `cargo run --release --locked -- --demo video`。手机点导航栏的 **视频**。视频按来源交错密排。圆圈移近标题、按钮、状态文字与缩放控件时会让开，空隙里仍可显示视频。
+打开 **Luma Video**，或运行 `cargo run --release --locked --bin video_app`。视频按来源交错密排。圆圈移近标题、按钮、状态文字与缩放控件时会让开，空隙里仍可显示视频。
 
 | 色环 | 来源 |
 | --- | --- |
@@ -37,18 +44,19 @@ cargo run --locked --release -- --demo workbench --snapshot preview.png
 | 玫红 | 我喜欢的 |
 | 青绿 | 我的关注 |
 
-- **筛选**　点顶部的来源只看这一类，再点一次恢复混排。点另一个来源直接切换。点 **总览** 清除筛选并查看四个分区。每个来源最多显示 20 条，点 **刷新** 换一批。
+- **筛选**　点顶部的来源只看这一类，再点一次恢复混排。点另一个来源直接切换。点 **总览** 清除筛选并查看四个分区。画布按 BV 号跨来源去重。平移或缩小时若视频不足，自动追加推荐、热门或关注动态。近期点赞只展示接口返回的记录。没有更多内容、连续两页没有新视频或加载失败时暂停补量，点 **刷新** 可重新获取。
 - **账号**　未登录时只展示公开列表。点 **登录**、**喜欢** 或 **关注** 后用哔哩哔哩客户端扫码确认。扫码成功后自动记住本机登录。重启后进入视频页会重新验证会话，断网不会删除登录记录，恢复网络后点 **刷新** 重试。点 **账号 → 退出登录** 清除本地会话和个人列表。关闭扫码页面会结束轮询。系统凭据库不可用时，账号页会提示仅本次登录有效。
 - **平移和缩放**　拖动平移，滚轮围绕指针缩放。触控板双指平移，捏合、Ctrl 加滚动或 Ctrl / Cmd 加 `+`、`-` 缩放。触屏支持单指惯性拖动和双指缩放。靠近边界时，外侧圆圈向内侧邻居靠拢，按两者间可用的空隙调整直径，保持完整且互不遮挡。比例低于 34% 时淡入分区，22% 时隐藏单条视频。
 - **方向混排**　默认向下拖动增加推荐，向上增加热门，向左增加喜欢，向右增加关注。对应来源有数据时，新进入的圆圈逐渐偏向该来源。点 **设置** 中的方向按钮可交换来源。单选筛选优先于方向混排。
-- **外观**　顶部 **深色** 开关切换配色。**设置 → 特效** 默认开启，水流背景按当前可见视频的来源比例配色。可单独切换 **光影流动** 或 **圆圈阴影**。减少动效模式下背景静止，**重置** 恢复默认画布设置。
+- **外观**　**设置 → 深色** 开关切换配色。**设置 → 特效** 默认开启，水流背景按当前可见视频的来源比例配色。可单独切换 **光影流动** 或 **圆圈阴影**。减少动效模式下背景静止，**重置** 恢复默认画布设置。
 - **看标题**　上弧显示标题，下弧显示 UP 主和播放量。放大时外圈保持 30 个逻辑像素的宽度，封面按需加载高清图。长按圆圈之间的空白处约 0.36 秒可暂时改看文字，松开恢复图片。封面加载中或获取失败时也会显示文字，小圆仅显示来源。
-- **播放**　点击封面，播放器从点击位置以正圆向外展开，直到盖住画布最远的角。窗口大小、顶部工具栏和移动端导航保持不变。点 **返回** 或在桌面按 Esc，圆形收回到原来的点击位置。标准模式展开 300 毫秒，高动效模式 440 毫秒，减少动效模式直接切换。点画面或按空格播放、暂停，拖动进度条跳转，点 **弹幕** 开关滚动、顶部和底部弹幕。
+- **评论**　长按封面约 0.38 秒，青绿色标签显示最新评论，橙色标签显示最热评论。松手收起。点 **设置 → 长按评论** 切换环绕和发射。
+- **播放**　点击封面，播放器从点击位置以正圆向外展开，直到盖住画布最远的角。默认保持窗口大小，点播放器右下角全屏按钮进入或退出全屏。宽屏直接拖动音量条，点扬声器静音或恢复。窄屏点扬声器展开音量条。全屏下返回或 Esc 会先退出全屏。点 **返回** 或在桌面按 Esc，圆形收回到原来的点击位置。标准模式展开 300 毫秒，高动效模式 440 毫秒，减少动效模式直接切换。点画面或按空格播放、暂停，拖动进度条跳转，点 **弹幕** 开关滚动、顶部和底部弹幕。
 - 视频使用原生解码。桌面需要 [libmpv 运行库](docs/desktop.md#视频画布)，移动端使用系统播放器。Rust 获取公开视频首个分集的单段 MP4 和弹幕，登录凭据仅用于验证账号和获取列表，命令行预览不读取已保存的登录。播放受内容授权、地区、可用格式和网络限制，暂不支持多段、音视频分离的 DASH 或付费内容。弹幕接口返回的是有限列表。
 
 账号交互参考 [PiliPlus 的登录流程](https://github.com/bggRGjQaUbCoE/PiliPlus/blob/main/lib/http/login.dart)。这里使用 [Web 扫码流程](https://github.com/bilibili-plugins/bilibili-api-collect/blob/master/docs/login/login_action/QR.md)，无须在应用中输入密码。列表接口可能变化，刷新失败会保留已有列表。网络、二维码和图片解码放在示例子包 [luma-video](demo/video/src/lib.rs) 中。
 
-在窗口状态中保留 `VideoMap::default()`。用 `show_canvas` 绘制画布，画完固定导航后调用 `show_player` 和 `native_player`。通过 `take_stream` 接收一次性媒体地址，用 `playback` 回报时间、时长和播放状态，通过 `take_command` 读取播放、暂停和定位请求。系统返回操作调用 `close_player`，离开页面调用 `suspend` 释放图层。参见[时间轴和控制条](demo/video/src/media.rs)、[桌面宿主](desktop/playback.rs)及[移动端接入](mobile/README.md#视频与手势)。
+在窗口状态中保留 `VideoMap::default()`。用 `show_canvas` 绘制画布，画完固定导航后调用 `show_player` 和 `native_player`。通过 `take_stream` 接收一次性媒体地址，用 `playback` 回报时间、时长和播放状态，通过 `take_command` 读取播放、暂停和定位请求。用 `volume` 和 `fullscreen` 同步原生播放器和窗口。系统返回先尝试 `leave_fullscreen`，再调用 `close_player`，离开页面调用 `suspend` 释放图层。参见[时间轴和控制条](demo/video/src/media.rs)、[桌面宿主](desktop/playback.rs)及[移动端接入](mobile/README.md#视频与手势)。
 
 画布通过 [Ui::canvas_input](src/canvas.rs) 读取平移、缩放锚点和轻触。[Painter::layer、arc_text 和 circular_sprites](src/paint/layers.rs) 缓存弧形文字并混合外圈。可选的 `parallel-raster` 功能在大画布移动时用最多三个后台线程分区绘制。
 
@@ -222,9 +230,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Android、iOS 和鸿蒙
 
-移动端示例共用 [Rust 界面](mobile/src/app.rs)。竖屏用底部导航，横屏宽度足够时自动切换到左侧。点 **全部** 查看风景、RGBA、音乐、星表、工作台、时间线、计数器、Agent、动效检测和视频。顶部切换高动效、Paper / Classic 和深浅色。控件避开系统状态栏和挖孔。
+移动端示例共用 [Rust 界面](mobile/src/app.rs)。竖屏用底部导航，横屏宽度足够时自动切换到左侧。点 **全部** 查看风景、RGBA、音乐、星表、工作台、时间线、计数器、Agent 和动效检测。顶部切换高动效、Paper / Classic 和深浅色。控件避开系统状态栏和挖孔。
 
-<img src="docs/android.png" alt="风景与底部导航" width="29%"> <img src="docs/android-demos.png" alt="全部十个示例" width="29%"> <img src="docs/android-workbench.png" alt="手机工作台" width="29%">
+<img src="docs/android.png" alt="风景与底部导航" width="29%"> <img src="docs/android-demos.png" alt="控件示例目录" width="29%"> <img src="docs/android-workbench.png" alt="手机工作台" width="29%">
 
 <img src="docs/android-wide.png" alt="Android 横屏侧栏" width="90%">
 
@@ -450,13 +458,13 @@ fn card(ui: &mut Ui, id: u64, target: Rect) -> bool {
 
 ## GitHub Actions 构建与发布
 
-[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。每个桌面压缩包只包含一个整合所有页面的可执行程序。
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。每个平台分别打包控件示例和视频应用。
 
 1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
-2. **准备版本**。同步三个 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
+2. **准备版本**。同步各 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
 3. **发布**。从 `main` 手动运行并勾选 `publish`，全部检查通过后创建对应标签和正式版。也可以直接推送匹配版本的 `vX.Y.Z` 标签触发发布，两种方式任选其一。已有版本不会被覆盖。
 
-发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供模拟器应用、未签名 IPA 和开发包，OpenHarmony 提供未签名 HAP。下载同一版本的十个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
+发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供模拟器应用、未签名 IPA 和开发包，OpenHarmony 提供未签名 HAP。下载同一版本的十八个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
 
 ## 验证
 

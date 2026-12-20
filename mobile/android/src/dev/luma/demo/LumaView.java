@@ -6,7 +6,7 @@ import android.widget.VideoView;
 import android.net.Uri;
 import android.view.Gravity;
 import android.media.MediaPlayer;
-import java.util.Collections;
+import java.util.HashMap;
 import android.view.ViewGroup;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -24,6 +24,12 @@ import android.view.View;
 public final class LumaView extends View {
     static { System.loadLibrary("luma"); }
     private static native int create();
+    private static native int createVideo();
+    private static native float videoVolume(int view);
+    private static native boolean videoFullscreen(int view);
+    private MediaPlayer media;
+    private float lastVolume = -1;
+    private boolean fullscreen;
     private static native void destroy(int view);
     private static native void suspend(int view);
     private static native String takeVideo(int view);
@@ -40,8 +46,9 @@ public final class LumaView extends View {
     private Runnable removeBackHandler;
 
     boolean backFromVideo() {
+        boolean wasFull = videoFullscreen(handle);
         if (!closeVideo(handle)) return false;
-        removePlayer();
+        if (!wasFull) removePlayer();
         invalidate();
         return true;
     }
@@ -50,6 +57,8 @@ public final class LumaView extends View {
         VideoView old = player;
         if (old == null) return;
         player = null;
+        media = null;
+        lastVolume = -1;
         prepared = rendering = ended = false;
         if (removeBackHandler != null) {
             removeBackHandler.run();
@@ -66,11 +75,35 @@ public final class LumaView extends View {
                 ended ? 3 : player.isPlaying() ? 1 : 2);
     }
 
+    private void applyVolume() {
+        float v = videoVolume(handle);
+        if (media != null && v != lastVolume) {
+            media.setVolume(v, v);
+            lastVolume = v;
+        }
+    }
+
+    private void setFullscreen(boolean value) {
+        if (fullscreen == value) return;
+        fullscreen = value;
+        if (Build.VERSION.SDK_INT >= 30 && getWindowInsetsController() != null) {
+            WindowInsetsController wc = getWindowInsetsController();
+            if (value) wc.hide(WindowInsets.Type.systemBars());
+            else wc.show(WindowInsets.Type.statusBars());
+        } else {
+            int flags = getSystemUiVisibility();
+            setSystemUiVisibility(value ? flags | SYSTEM_UI_FLAG_FULLSCREEN : flags & ~SYSTEM_UI_FLAG_FULLSCREEN);
+        }
+        requestApplyInsets();
+    }
+
     private void syncPlayer() {
         if (suspended || handle == 0 || !(getParent() instanceof FrameLayout)) return;
         float density = getResources().getDisplayMetrics().density;
         int top = Math.round(videoTop(handle) * density);
-        if (top == 0) { removePlayer(); return; }
+        setFullscreen(videoFullscreen(handle));
+        if (fullscreen) top = 0;
+        if (top == 0 && !fullscreen) { removePlayer(); return; }
         int left = Math.round(videoLeft(handle) * density);
         int bottom = Math.round(videoBottom(handle) * density);
         if (player != null) {
@@ -80,6 +113,7 @@ public final class LumaView extends View {
                 playerHost.setLayoutParams(params);
             }
             if (!prepared) return;
+            applyVolume();
             int cmd = videoCommand(handle);
             if (cmd == -2) {
                 if (ended) player.seekTo(0);
@@ -100,6 +134,8 @@ public final class LumaView extends View {
         player = video;
         video.setOnPreparedListener(mp -> {
             if (video != player) return;
+            media = mp;
+            applyVolume();
             prepared = true;
             mp.setOnSeekCompleteListener(v -> { if (player == video) invalidate(); });
             video.start();
@@ -139,7 +175,10 @@ public final class LumaView extends View {
                 removeBackHandler = () -> dispatcher.unregisterOnBackInvokedCallback(back);
             }
         }
-        video.setVideoURI(Uri.parse(url), Collections.singletonMap("Referer", "https://www.bilibili.com/"));
+        HashMap<String, String> headers = new HashMap<>();
+        headers.put("Referer", "https://www.bilibili.com/");
+        headers.put("User-Agent", "Mozilla/5.0 LumaUI");
+        video.setVideoURI(Uri.parse(url), headers);
     }
 
     private static native boolean takeImageRequest(int view);
@@ -200,7 +239,7 @@ public final class LumaView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        handle = create();
+        handle = getContext().getPackageName().equals("dev.luma.video") ? createVideo() : create();
         requestApplyInsets();
     }
 
@@ -226,6 +265,7 @@ public final class LumaView extends View {
     }
 
     void suspend() {
+        setFullscreen(false);
         suspended = true;
         removePlayer();
         removeCallbacks(wake);
@@ -266,7 +306,7 @@ public final class LumaView extends View {
         canvas.drawBitmap(pixels, 0, 0, null);
         syncAudio();
         suspended = false;
-        if (player != null || videoTop(handle) > 0) post(this::syncPlayer);
+        if (player != null || fullscreen || videoTop(handle) > 0) post(this::syncPlayer);
         if (chooseImage != null && takeImageRequest(handle)) post(chooseImage);
         removeCallbacks(wake);
         if (delay == 0) postInvalidateOnAnimation();

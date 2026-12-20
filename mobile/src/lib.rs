@@ -55,6 +55,15 @@ fn with_view<T>(id: u32, f: impl FnOnce(&mut View) -> T) -> Option<T> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn luma_create() -> u32 {
+    create(false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_create_video() -> u32 {
+    create(true)
+}
+
+fn create(video_only: bool) -> u32 {
     let Some(ctx) = Context::with_font(include_bytes!("../assets/LumaSubset.ttf").to_vec()) else {
         return 0;
     };
@@ -65,7 +74,8 @@ pub extern "C" fn luma_create() -> u32 {
         return 0;
     };
     registry.next = id;
-    let app = App::default();
+    let mut app = App::default();
+    app.video_only = video_only;
     registry.audio.insert(id, app.demos.music.output.clone());
     registry.views.insert(
         id,
@@ -140,6 +150,16 @@ pub extern "C" fn luma_set_safe_insets(id: u32, left: u32, top: u32, right: u32,
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn luma_video_volume(id: u32) -> f32 {
+    with_view(id, |v| v.app.demos.video.volume()).unwrap_or(1.)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_video_fullscreen(id: u32) -> i32 {
+    with_view(id, |v| i32::from(v.app.demos.video.fullscreen())).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn luma_video_left(id: u32) -> f32 {
     with_view(id, |v| v.app.demos.video.player_area().map_or(0., |a| a.x)).unwrap_or(0.)
 }
@@ -183,7 +203,9 @@ pub extern "C" fn luma_close_video(id: u32) -> i32 {
     with_view(id, |v| {
         let map = &mut v.app.demos.video;
         let active = map.expanded();
-        map.close_player();
+        if !map.leave_fullscreen() {
+            map.close_player();
+        }
         i32::from(active)
     })
     .unwrap_or(0)

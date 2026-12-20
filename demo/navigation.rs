@@ -4,7 +4,6 @@ pub enum Page {
     #[default]
     Gallery,
     Rgba,
-    Video,
     Music,
     Atlas,
     All,
@@ -15,15 +14,14 @@ pub enum Page {
     Motion,
 }
 use Page::*;
-pub const DEMOS: [Page; 10] = [
-    Gallery, Rgba, Music, Atlas, Workbench, Activity, Counter, Agent, Motion, Video,
+pub const DEMOS: [Page; 9] = [
+    Gallery, Rgba, Music, Atlas, Workbench, Activity, Counter, Agent, Motion,
 ];
 impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Gallery => "风景",
             Rgba => "RGBA",
-            Video => "视频",
             Music => "音乐",
             Atlas => "星表",
             All => "全部",
@@ -46,20 +44,6 @@ impl Page {
                 for (dx, dy) in [(0., -4.5), (-5., 4.), (5., 4.)] {
                     p.circle(x + dx, y + dy, 4., c);
                 }
-            }
-            Video => {
-                if let Some(path) = R::new(x - 10., y - 10., 20., 20.).rounded_path(10.) {
-                    p.stroke(&path, 1.6, c);
-                }
-                line(
-                    p,
-                    &[
-                        (x - 2.5, y - 4.),
-                        (x + 4., y),
-                        (x - 2.5, y + 4.),
-                        (x - 2.5, y - 4.),
-                    ],
-                );
             }
             Music => {
                 line(
@@ -124,31 +108,21 @@ pub fn launcher(ui: &mut Ui, r: R) -> Option<Page> {
     let t = ui.theme;
     let gap = if r.h < 310. { 6. } else { 12. };
     let w = (r.w - 2. * gap) / 3.;
-    let extra = (r.h * 0.125).clamp(28., 54.);
-    let last = R::new(r.x, r.bottom() - extra, r.w, extra);
-    let r = R {
-        h: r.h - extra - gap,
-        ..r
-    };
     let h = ((r.h - 2. * gap) / 3.).min(156.);
     let top = r.y + (r.h - 3. * h - 2. * gap) * 0.35;
     let mut picked = None;
     for (i, page) in DEMOS.into_iter().enumerate() {
-        let cell = if page == Video {
-            last
-        } else {
-            R::new(
-                r.x + (i % 3) as f32 * (w + gap),
-                top + (i / 3) as f32 * (h + gap),
-                w,
-                h,
-            )
-        };
+        let cell = R::new(
+            r.x + (i % 3) as f32 * (w + gap),
+            top + (i / 3) as f32 * (h + gap),
+            w,
+            h,
+        );
         let h = cell.h;
         let w = cell.w;
         let colors = [
             t.accent, 0xb3714e, 0x8968aa, 0x477a9b, 0x58817e, 0x9a7f38, 0x4d7e59, 0x6174a4,
-            0xab5368, 0x397a73,
+            0xab5368,
         ];
         let ink = mix(colors[i], t.text, 0.17);
         if ui.clickable(cell, |p, _, down| {

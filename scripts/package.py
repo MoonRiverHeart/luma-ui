@@ -6,6 +6,7 @@ import plistlib
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -40,15 +41,16 @@ out = Path("target/artifacts")
 out.mkdir(parents=True, exist_ok=True)
 name = f"luma-ui-{version}"
 desktops = ["linux-x86_64", "windows-x86_64", "macos-arm64"]
-programs = ["luma"]
+apps = {"demo": name, "video": f"luma-video-{version}"}
+titles = {"demo": "Luma UI", "video": "Luma Video"}
 abis = ["arm64-v8a", "x86_64"]
 
 
-def pack(label, root, files):
-    with ZipFile(out / f"{name}-{label}.zip", "w", ZIP_DEFLATED) as archive:
+def pack(label, root, files, package=name):
+    with ZipFile(out / f"{package}-{label}.zip", "w", ZIP_DEFLATED) as archive:
         for path in sorted(files):
             check(path.is_file() and not path.is_symlink(), f"Missing or unsafe input {path}")
-            archive.write(path, Path(f"LumaUI-{label}") / path.relative_to(root))
+            archive.write(path, Path(f"{package}-{label}") / path.relative_to(root))
 
 
 def tracked(root):
@@ -60,10 +62,11 @@ def assemble():
     subprocess.run(["git", "archive", "--format=zip", f"--prefix={name}/",
                     "-o", str(source), "HEAD"], check=True)
     suffixes = [f"{d}.zip" for d in desktops] + [
-        "source.zip", "android.apk", "harmonyos.zip", "openharmony-unsigned.hap", "ios.zip",
+        "android.apk", "harmonyos.zip", "openharmony-unsigned.hap",
         "ios-simulator.zip", "ios-unsigned.ipa",
     ]
-    expected = {out / f"{name}-{s}" for s in suffixes}
+    expected = {out / f"{pkg}-{s}" for pkg in apps.values() for s in suffixes}
+    expected.update([source, out / f"{name}-ios.zip"])
     sums = out / "SHA256SUMS"
     check(set(out.iterdir()) - {sums} == expected, "Unexpected or missing release files")
     lines = []
@@ -84,8 +87,16 @@ def assemble():
                 with tempfile.TemporaryDirectory() as tmp:
                     archive.extractall(tmp)
                     ext = ".exe" if "windows" in path.name else ""
-                    for binary in [p + ext for p in programs] + ["credits/SOURCES.md"]:
-                        check((Path(tmp) / name / binary).is_file(), f"Missing {binary}")
+                    kind = "video" if path.name.startswith("luma-video-") else "demo"
+                    root = Path(tmp) / apps[kind]
+                    program = f"{kind}_app{ext}"
+                    if "macos" in path.name:
+                        bundle = root / f"{titles[kind]}.app/Contents"
+                        check((bundle / "Resources/AppIcon.icns").is_file(), "Missing app icon")
+                        program = bundle / "MacOS" / program
+                    check((root / program).is_file(), f"Missing {program}")
+                    if kind == "demo":
+                        check((root / "credits/SOURCES.md").is_file(), "Missing credits")
             else:
                 check(any(f.endswith("/OFL.txt") for f in files), f"Missing font license in {path}")
         lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n")
@@ -96,23 +107,52 @@ def assemble():
     print(sums.read_text())
 
 
+def mac_app(archive, kind, root, executable, program):
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = Path(tmp) / f"{titles[kind]}.app"
+        contents = bundle / "Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Resources").mkdir()
+        shutil.copy(executable, contents / "MacOS" / program)
+        png = Path(f"mobile/ios/Example/Assets.xcassets/{kind}.appiconset/icon.png").read_bytes()
+        icon = struct.pack(">4sI4sI", b"icns", len(png) + 16, b"ic10", len(png) + 8) + png
+        (contents / "Resources/AppIcon.icns").write_bytes(icon)
+        info = dict(CFBundleIdentifier=f"dev.luma.{kind}", CFBundleName=titles[kind],
+                    CFBundleExecutable=program, CFBundlePackageType="APPL", CFBundleIconFile="AppIcon",
+                    CFBundleShortVersionString=version, CFBundleVersion=str(harmony["versionCode"]),
+                    NSHighResolutionCapable=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+        subprocess.run(["codesign", "--force", "--sign", "-", bundle], check=True)
+        subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
+        for path in contents.rglob("*"):
+            if path.is_file():
+                archive.write(path, Path(root) / path.relative_to(tmp))
+
+
 if platform in desktops:
     ext = ".exe" if platform.startswith("windows") else ""
-    with ZipFile(out / f"{name}-{platform}.zip", "w", ZIP_DEFLATED) as archive:
-        for program in programs:
-            binary = program + ext
-            directory = Path("target/release")
-            archive.write(directory / binary, f"{name}/{binary}")
-        archive.write("docs/desktop.md", f"{name}/README.md")
-        archive.write("player/assets/cover-prompt.txt", f"{name}/credits/cover-prompt.txt")
-        credits = Path("player/assets/SOURCES.md").read_text(encoding="utf-8")
-        cover = f"https://github.com/MoonRiverHeart/luma-ui/blob/{tag}/player/assets/covers.png"
-        archive.writestr(f"{name}/credits/SOURCES.md", credits.replace("(covers.png)", f"({cover})"))
+    for kind, root in apps.items():
+        with ZipFile(out / f"{root}-{platform}.zip", "w", ZIP_DEFLATED) as archive:
+            program = f"{kind}_app{ext}"
+            executable = Path("target/release") / (("luma" if kind == "demo" else "video_app") + ext)
+            if platform == "macos-arm64":
+                mac_app(archive, kind, root, executable, program)
+            else:
+                archive.write(executable, f"{root}/{program}")
+            archive.write(f"icons/{kind}.png", f"{root}/icon.png")
+            archive.write("docs/desktop.md", f"{root}/README.md")
+            if kind == "demo":
+                archive.write("player/assets/cover-prompt.txt", f"{root}/credits/cover-prompt.txt")
+                credits = Path("player/assets/SOURCES.md").read_text(encoding="utf-8")
+                cover = f"https://github.com/MoonRiverHeart/luma-ui/blob/{tag}/player/assets/covers.png"
+                archive.writestr(f"{root}/credits/SOURCES.md", credits.replace("(covers.png)", f"({cover})"))
 elif platform == "android":
-    shutil.copyfile("target/android/luma-demo.apk", out / f"{name}-android.apk")
+    for kind, pkg in apps.items():
+        shutil.copyfile(f"target/android/luma-{kind}.apk", out / f"{pkg}-android.apk")
 elif platform == "ios":
     root = Path("mobile/ios")
-    files = [p for p in tracked(root) if p.suffix in {".swift", ".pbxproj", ".xcconfig"}]
+    files = [p for p in tracked(root) if p.suffix in {".swift", ".pbxproj", ".xcconfig"}
+             or "Assets.xcassets" in p.parts]
     files.append(root / "Sources/LumaUI/OFL.txt")
     xc = root / "LumaCore.xcframework"
     files.append(xc / "Info.plist")
@@ -120,26 +160,36 @@ elif platform == "ios":
         files.extend(xc / variant / p for p in
                      ["libLumaCore.a", "Headers/luma.h", "Headers/module.modulemap"])
     pack(platform, root, files)
-    for suffix, prefix, sdk in [("simulator.zip", "", "iPhoneSimulator"),
-                                ("unsigned.ipa", "Payload/", "iPhoneOS")]:
-        package = Path(f"target/ios/luma-demo-{suffix}")
-        with ZipFile(package) as archive:
-            app = prefix + "LumaDemo.app/"
-            info = plistlib.loads(archive.read(app + "Info.plist"))
-            check(info["CFBundleIdentifier"] == "dev.luma.demo" and
-                  info["CFBundleShortVersionString"] == version and
-                  info["CFBundleVersion"] == str(harmony["versionCode"]) and
-                  sdk in info["CFBundleSupportedPlatforms"], f"Wrong app metadata in {package}")
-            check(archive.getinfo(app + info["CFBundleExecutable"]).file_size > 0,
-                  f"Missing executable in {package}")
-        shutil.copyfile(package, out / f"{name}-ios-{suffix}")
+    for kind, pkg in apps.items():
+        for suffix, prefix, sdk in [("simulator.zip", "", "iPhoneSimulator"),
+                                    ("unsigned.ipa", "Payload/", "iPhoneOS")]:
+            package = Path(f"target/ios/luma-{kind}-{suffix}")
+            with ZipFile(package) as archive:
+                app = prefix + "LumaDemo.app/"
+                info = plistlib.loads(archive.read(app + "Info.plist"))
+                check(info["CFBundleIdentifier"] == f"dev.luma.{kind}" and app + "Assets.car" in archive.namelist() and
+                      info["CFBundleShortVersionString"] == version and
+                      info["CFBundleVersion"] == str(harmony["versionCode"]) and
+                      sdk in info["CFBundleSupportedPlatforms"], f"Wrong app metadata in {package}")
+                check(archive.getinfo(app + info["CFBundleExecutable"]).file_size > 0,
+                      f"Missing executable in {package}")
+            shutil.copyfile(package, out / f"{pkg}-ios-{suffix}")
 elif platform == "harmonyos":
     root = Path("mobile/harmony")
-    files = [p for p in tracked(root) if p.suffix not in {".sh", ".c"}]
+    files = [p for p in tracked(root) if p.suffix not in {".sh", ".c", ".py"}]
     files.append(root / "entry/src/main/resources/rawfile/OFL.txt")
     files.extend(root / "entry/libs" / abi / "libluma.so" for abi in abis)
     pack(platform, root, files)
-    shutil.copyfile("target/harmony/luma-demo-unsigned.hap", out / f"{name}-openharmony-unsigned.hap")
+    with tempfile.TemporaryDirectory() as tmp:
+        video = Path(tmp)
+        for path in files:
+            dest = video / path.relative_to(root)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+        subprocess.run([sys.executable, root / "video-project.py", video], check=True)
+        pack(platform, video, (video / p.relative_to(root) for p in files), apps["video"])
+    for kind, pkg in apps.items():
+        shutil.copyfile(f"target/harmony/luma-{kind}-unsigned.hap", out / f"{pkg}-openharmony-unsigned.hap")
 elif platform == "assemble":
     assemble()
 else:

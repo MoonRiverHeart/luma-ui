@@ -41,6 +41,11 @@ pub trait WindowApp {
     fn native_views(&mut self, _window: &NativeWindow, _scale: f32) {}
     /// Paint above both the main content and any frameless toolbar.
     fn overlay(&mut self, _ui: &mut Ui) {}
+    /// Draw native window controls above a full-bleed canvas.
+    fn overlay_toolbar(&self) -> bool {
+        false
+    }
+
     /// Skip the toolbar when an overlay already covers it.
     fn covers_toolbar(&self) -> bool {
         false
@@ -98,6 +103,16 @@ impl Window {
 
     pub fn with_style(mut self, style: crate::Style) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Use a square RGBA image in the window manager and task switcher.
+    pub fn with_icon(mut self, icon: &Pixmap) -> Self {
+        if let Ok(icon) =
+            winit::window::Icon::from_rgba(icon.data().to_vec(), icon.width(), icon.height())
+        {
+            self.config = self.config.with_window_icon(Some(icon));
+        }
         self
     }
 
@@ -799,7 +814,10 @@ impl<F: WindowApp> ApplicationHandler for App<F> {
                         && custom.press(
                             window,
                             p,
-                            self.view.covers_toolbar() || self.ui.input.hovered().is_some(),
+                            self.view.covers_toolbar()
+                                || self.ui.input.hovered().is_some_and(|kind| {
+                                    !self.view.overlay_toolbar() || !matches!(kind, Kind::Canvas)
+                                }),
                         )
                     {
                         return;

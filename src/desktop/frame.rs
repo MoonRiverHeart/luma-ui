@@ -121,7 +121,9 @@ pub(super) fn draw(
 ) -> Option<Action> {
     let b = ui.bounds();
     let r = ui.content;
-    ui.content = Rect::new(r.x, r.y + HEIGHT, r.w, (r.h - HEIGHT).max(0.));
+    if !app.overlay_toolbar() {
+        ui.content = Rect::new(r.x, r.y + HEIGHT, r.w, (r.h - HEIGHT).max(0.));
+    }
     ui.area = ui.content.inset(20.);
     app.draw(ui);
     if app.covers_toolbar() {
@@ -131,9 +133,11 @@ pub(super) fn draw(
     // Paint last so that full-bleed backgrounds and clear() stay under the toolbar.
     let t = ui.theme;
     let bar = Rect::new(0., 0., b.w, HEIGHT);
-    ui.paint.rounded(bar, 0., t.surface);
-    ui.paint
-        .rounded(Rect::new(0., HEIGHT - 1., b.w, 1.), 0., t.border);
+    if !app.overlay_toolbar() {
+        ui.paint.rounded(bar, 0., t.surface);
+        ui.paint
+            .rounded(Rect::new(0., HEIGHT - 1., b.w, 1.), 0., t.border);
+    }
     let button = BUTTON / fit;
     let left = b.w - 3. * button - 12. / fit;
     app.toolbar(

@@ -60,6 +60,7 @@ impl Collection {
 
 impl VideoMap {
     pub(super) fn apply_filter(&mut self, source: Option<Group>) {
+        self.slots.clear();
         self.filter = source;
         if let Some(g) = source {
             self.group = g;
@@ -86,7 +87,7 @@ impl VideoMap {
         let t = ui.theme;
         let area = r;
         let safe = self.safe_canvas(r);
-        let controls = layout::Controls::new(safe);
+        let controls = layout::Controls::for_window(safe, self.desktop);
         let wide = controls.title.is_some();
         let mut input = ui.canvas_input(area);
         if self.expanded() || self.settings_open {
@@ -108,6 +109,7 @@ impl VideoMap {
         let mut play = None;
         let mut dirty = false;
         let mut cache_keys = Vec::new();
+        let mut inactive = Vec::new();
         let mut near = Vec::new();
         let mut detail = Vec::new();
         let empty = self
@@ -118,10 +120,10 @@ impl VideoMap {
         } else {
             self.cells.clear();
         }
-        let lengths = self.groups.each_ref().map(|g| g.items.len());
-        let counts =
-            self.preferences
-                .assign(&mut self.cells, self.filter, lengths, self.user.is_some());
+        let (counts, short) = self.unique_cells(area);
+        if !overview {
+            self.fill_canvas(ui, short);
+        }
         self.river.draw(
             ui,
             area,
@@ -132,6 +134,22 @@ impl VideoMap {
         );
         // A contact disappears as soon as the gesture becomes a pan or
         // pinch. Do not poll during the hold or turn its release into a tap.
+        let over_disc = input.contact.and_then(|[x, y]| {
+            if overview || self.settings_open {
+                return None;
+            }
+            self.cells.iter().find_map(|c| {
+                if (x - c.point[0]).hypot(y - c.point[1]) > c.diameter * 0.5 {
+                    return None;
+                }
+                let v = &self.groups[c.group as usize].items.get(c.rank)?.video;
+                Some((v.bv.as_str(), c.point, c.diameter))
+            })
+        });
+        let reviewing = self.discussion.update(ui, over_disc);
+        if reviewing {
+            input.tapped = None;
+        }
         let held = input.contact.filter(|&p| {
             !overview
                 && !self.cells.is_empty()
@@ -314,6 +332,7 @@ impl VideoMap {
                 open = expand::Expansion::new(item, tap, area, now);
             }
             if over
+                && !reviewing
                 && label_alpha == 0.
                 && open.is_none()
                 && hit.w > 35.
@@ -403,6 +422,9 @@ impl VideoMap {
             for (i, item) in list.items.iter_mut().enumerate() {
                 if item.layers.stamp != self.frame {
                     item.layers.caption = None;
+                    if item.layers.cover.is_some() {
+                        inactive.push((item.layers.stamp, index, i));
+                    }
                 }
                 if item.layers.dial.is_some() {
                     cache_keys.push((item.layers.stamp, index, i))
@@ -444,6 +466,16 @@ impl VideoMap {
                 }
             }
         }
+        // Pagination retains metadata, not a decoded cover for every page.
+        if inactive.len() > 24 {
+            inactive.sort_unstable();
+            let count = inactive.len() - 24;
+            for (_, g, i) in inactive.into_iter().take(count) {
+                let layers = &mut self.groups[g].items[i].layers;
+                layers.cover = None;
+                layers.dial = None;
+            }
+        }
         if cache_keys.len() > 28 {
             cache_keys.sort_unstable();
             let count = cache_keys.len() - 28;
@@ -469,9 +501,28 @@ impl VideoMap {
             self.camera.halt();
             ui.request_redraw();
         }
+        // The filters, actions and zoom sit on the same moving field as the discs.
+        let pill = |p: &mut luma_ui::Painter, first: R, last: R| {
+            let r = R::new(
+                first.x - 4.,
+                first.y - 3.,
+                last.right() - first.x + 8.,
+                first.h + 6.,
+            );
+            p.rounded(r, r.h / 2., t.surface);
+        };
+        pill(&mut ui.paint, controls.feeds[0], controls.feeds[3]);
+        pill(&mut ui.paint, controls.refresh, controls.settings);
+        pill(&mut ui.paint, controls.minus, controls.plus);
+        pill(&mut ui.paint, controls.overview, controls.status);
         if let Some(title) = controls.title {
-            ui.paint
-                .text(title, "视频画布", ui.style().heading(22., t.text));
+            ui.paint.circle(title.x + 14., title.cy(), 14., 0x06494c);
+            art::play(&mut ui.paint, title.x + 15., title.cy(), 12., 0xfff1d8);
+            ui.paint.text(
+                R::new(title.x + 35., title.y, title.w - 35., title.h),
+                "Luma Video",
+                ui.style().heading(17., t.text),
+            );
         }
         for (i, g) in Group::ALL.into_iter().enumerate() {
             let title = if wide { g.name() } else { g.short() };
@@ -481,7 +532,7 @@ impl VideoMap {
                 let bg = if active {
                     mix(ink, 0x181817, 0.20 + 0.13 * down - 0.08 * hot)
                 } else {
-                    mix(t.soft, ink, 0.03 + 0.11 * hot + 0.12 * down)
+                    mix(t.surface, ink, 0.03 + 0.11 * hot + 0.12 * down)
                 };
                 p.control(slot, 9., bg);
                 let fg = if active { 0xffffff } else { t.text };
@@ -551,6 +602,7 @@ impl VideoMap {
             ui.request_redraw();
         }
         if button(ui, controls.overview, "总览", overview) {
+            self.slots.clear();
             self.filter = None;
             self.camera.focus(None);
             ui.request_redraw();
@@ -603,9 +655,9 @@ impl VideoMap {
                 format!("{} · {n}", selected.name())
             }
         } else {
-            let count: usize = self.groups.iter().map(|g| g.items.len()).sum();
+            let count: usize = counts.iter().sum();
             if wide {
-                format!("混合浏览  ·  {count} 个视频      长按空白处查看标题")
+                format!("混合浏览  ·  当前 {count} 个视频      长按封面看评论")
             } else {
                 format!("混合浏览 · {count}")
             }
@@ -613,14 +665,22 @@ impl VideoMap {
         if status.w > 28. {
             ui.paint.text(status, &caption, Text::new(13., t.text));
         }
+        self.discussion
+            .draw(ui, controls.badges, self.preferences.launch);
         if self.settings_open {
-            self.settings(ui, safe, counts);
+            let panel = if self.desktop {
+                R::new(safe.x, safe.y + 56., safe.w, safe.h - 56.)
+            } else {
+                safe
+            };
+            self.settings(ui, panel, counts);
         }
     }
 
     pub(super) fn account(&mut self, ui: &mut Ui, r: R) {
         let t = ui.theme;
-        let back = R::new(r.x, r.y, 60., 32.);
+        let r = self.safe_canvas(r);
+        let back = R::new(r.x + 10., r.y + 10., 64., 36.);
         if !matches!(self.login, Login::Removing(_) | Login::RemoveFailed)
             && button(ui, back, "返回", false)
         {

@@ -77,7 +77,13 @@ pub fn play(p: &mut Painter<'_>, x: f32, y: f32, size: f32, ink: u32) {
 }
 // Wrap on grapheme boundaries, including emoji and combining marks. The
 // final line reserves room for an ellipsis instead of clipping an ideograph.
-fn lines(p: &mut Painter<'_>, text: &str, font: Text, width: f32, count: usize) -> String {
+pub(super) fn lines(
+    p: &mut Painter<'_>,
+    text: &str,
+    font: Text,
+    width: f32,
+    count: usize,
+) -> String {
     let mut out = String::new();
     let mut used = 0.;
     let mut line = 1;

@@ -91,11 +91,21 @@ pub struct Controls {
     pub obstacles: [Rect; 4],
 }
 impl Controls {
+    #[cfg(test)]
     pub fn new(bounds: Rect) -> Self {
+        Self::for_window(bounds, false)
+    }
+    pub fn for_window(bounds: Rect, desktop: bool) -> Self {
         let wide = bounds.w > 752.;
         // Only the controls need a touch margin. Do not inset the canvas.
         let dx = if wide { 14. } else { 8. };
-        let dy = if bounds.h < 190. { 3. } else { 8. };
+        let dy = if desktop {
+            11.
+        } else if bounds.h < 190. {
+            3.
+        } else {
+            8.
+        };
         let r = Rect::new(
             bounds.x + dx,
             bounds.y + dy,
@@ -105,16 +115,17 @@ impl Controls {
         let h = if r.h < 290. { 30. } else { 36. };
         let gap = if wide { 10. } else { 5. };
         let header = if wide { 134. } else { 0. };
-        let unit = ((r.w - header + gap) / 7.).min(101.);
+        let reserve = if desktop { 134. } else { 0. };
+        let unit = ((r.w - reserve - header + gap) / 7.).min(101.);
         let top = |x, w| Rect::new(x, r.y, w, h);
-        let title = wide.then(|| top(r.x + 5., 125.));
+        let title = wide.then(|| top(r.x + 5., 134.));
         let feeds = std::array::from_fn(|i| top(r.x + header + i as f32 * unit, unit - gap));
         let end = if wide {
             (unit - gap).min(92.)
         } else {
             unit - gap
         };
-        let settings = top(r.right() - end, end);
+        let settings = top(r.right() - reserve - end, end);
         let account = top(settings.x - gap - end, end);
         let refresh = top(account.x - gap - end, end);
         let bottom = |x, w| Rect::new(x, r.bottom() - h, w, h);
@@ -129,7 +140,7 @@ impl Controls {
         );
         let obstacles = [
             top(r.x, feeds[3].right() - r.x),
-            top(refresh.x, settings.right() - refresh.x),
+            top(refresh.x, r.right() - refresh.x),
             bottom(r.x, status.right() - r.x),
             bottom(minus.x, plus.right() - minus.x),
         ];

@@ -2,6 +2,13 @@
 
 2026-12-20
 
+### 两个独立应用
+
+- **Luma Video**（`luma-video-*`）启动后直接进入视频画布。筛选、账号、设置和缩放控件与圆形封面共用一张画布。播放器增加音量、静音和手动全屏。
+- **Luma UI**（`luma-ui-*`）保留九个控件示例，移除视频页。两个应用各有独立图标，桌面入口分别为 `video_app` 和 `demo_app`。
+- 长按圆形封面查看最新评论（青绿）和最热评论（橙色），松开收起。在设置中选择环绕或发射。
+- 推荐、热门、喜欢和关注按 BV 号去重。拖动画布或缩小时自动补充可用的新视频，保留已显示视频的位置，限制离屏封面缓存。
+
 ### iOS 视频播放修复
 
 - 修复 iPhone 打开视频后提示“视频播放失败，请返回重试”的问题。首次加载和拖动进度条时，播放器都会附带应用标识和来源信息，按需读取 MP4 数据。
@@ -10,7 +17,7 @@
 
 ### 安装说明
 
-iPhone 请下载 `luma-ui-0.4.1-ios-unsigned.ipa` 并签名安装。另提供 ARM64 模拟器应用和 iOS 开发包。Android APK 使用临时测试签名，OpenHarmony HAP 未签名。[移动端安装说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.4.1/mobile/README.md)
+iPhone 看视频请下载 `luma-video-0.4.1-ios-unsigned.ipa`，查看控件请下载 `luma-ui-0.4.1-ios-unsigned.ipa`。两者均需签名。视频应用使用独立应用标识，首次使用个人列表需重新扫码。桌面视频播放需要 libmpv。另提供 ARM64 模拟器应用和 iOS 开发包。Android APK 使用临时测试签名，OpenHarmony HAP 未签名。[移动端安装说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.4.1/mobile/README.md)
 
 # Luma UI v0.4.0
 

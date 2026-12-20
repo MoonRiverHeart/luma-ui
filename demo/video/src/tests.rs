@@ -464,3 +464,83 @@ fn logout_drops_private_rows_and_filters_before_the_next_frame() {
     assert!(map.user.is_none() && map.filter.is_none() && map.net.is_none());
     assert!(matches!(map.login, Login::Closed));
 }
+
+fn sample(n: usize) -> Video {
+    Video {
+        bv: format!("BV{n:010}"),
+        title: n.to_string(),
+        author: String::new(),
+        duration: String::new(),
+        views: String::new(),
+        pic: String::new(),
+    }
+}
+
+#[test]
+fn pagination_keeps_existing_pins_and_never_repeats_a_bv() {
+    use std::collections::{HashMap, HashSet};
+    let mut map = VideoMap::default();
+    let bounds = Rect::new(0., 0., 1080., 740.);
+    map.groups[0].receive(Ok((0..12).map(sample).collect()), false, true);
+    map.groups[1].receive(Ok((6..20).map(sample).collect()), false, true);
+    let arrange = |map: &mut VideoMap| {
+        layout::pack(&map.camera, bounds, &[], &mut map.cells);
+        let (counts, short) = map.unique_cells(bounds);
+        let positions: HashMap<_, _> = map
+            .cells
+            .iter()
+            .map(|c| {
+                (
+                    c.grid,
+                    map.groups[c.group as usize].items[c.rank].video.bv.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(positions.len(), counts.iter().sum::<usize>());
+        assert_eq!(
+            positions.values().collect::<HashSet<_>>().len(),
+            positions.len()
+        );
+        (positions, short)
+    };
+    map.camera.zoom = 0.52;
+    let (first, short) = arrange(&mut map);
+    assert!(short);
+    assert_eq!(first.len(), 20);
+    map.groups[0].receive(Ok((10..360).map(sample).collect()), true, true);
+    assert_eq!(map.groups[0].items.len(), 360);
+    let (next, _) = arrange(&mut map);
+    assert!(next.len() > first.len());
+    assert!(first.iter().all(|(grid, bv)| next.get(grid) == Some(bv)));
+    map.camera.grid_offset[0] = 100;
+    let (other, _) = arrange(&mut map);
+    assert!(!other.is_empty());
+    assert!(other.values().all(|v| !next.values().any(|seen| seen == v)));
+    map.camera.grid_offset[0] = 0;
+    assert_eq!(arrange(&mut map).0, next);
+    map.groups[0].receive(Ok((360..535).map(sample).collect()), true, true);
+    map.slots
+        .trim(Group::Recommend, &mut map.groups[0], &map.cells);
+    assert!(map.groups[0].more && map.groups[0].items.len() < 512);
+    let (rolled, _) = arrange(&mut map);
+    assert!(next.iter().all(|(grid, bv)| rolled.get(grid) == Some(bv)));
+    map.apply_filter(Some(Group::Popular));
+    assert_eq!(arrange(&mut map).0.len(), 14);
+    assert!(map.cells.iter().all(|c| c.group == Group::Popular));
+}
+
+#[test]
+fn repeated_pages_or_errors_stop_automatic_fetches_but_preserve_current_results() {
+    let mut feed = Collection::default();
+    feed.receive(Ok(vec![sample(1), sample(1)]), false, true);
+    feed.receive(Ok(vec![sample(1)]), true, true);
+    assert!(feed.more);
+    feed.receive(Ok(vec![sample(1)]), true, true);
+    assert!(!feed.more);
+    assert_eq!(feed.items.len(), 1);
+    feed.receive(Ok(vec![sample(2)]), false, true);
+    assert!(feed.more);
+    feed.receive(Err("offline"), true, true);
+    assert!(!feed.more);
+    assert_eq!(feed.items[0].video.bv, sample(2).bv);
+}

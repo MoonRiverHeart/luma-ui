@@ -2,6 +2,7 @@
 //! Native decoders play the public media stream. Rust owns the clocked overlay.
 mod art;
 mod camera;
+mod discussion;
 mod expand;
 mod feed;
 mod layout;
@@ -120,7 +121,53 @@ struct Collection {
     items: Vec<Item>,
     badge: Option<(String, u32, Pixmap)>,
     error: Option<&'static str>,
+    more: bool,
+    stale_pages: u8,
 }
+impl Collection {
+    fn receive(&mut self, result: Result<Vec<Video>, &'static str>, append: bool, more: bool) {
+        let videos = match result {
+            Err(e) => {
+                self.error = Some(e);
+                self.more = false;
+                return;
+            }
+            Ok(videos) => videos,
+        };
+        self.error = None;
+        let mut old = if append {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.items)
+        };
+        let before = self.items.len();
+        let empty = videos.is_empty();
+        for video in videos {
+            if self.items.iter().any(|i| i.video.bv == video.bv) {
+                continue;
+            }
+            let cover = old
+                .iter()
+                .position(|i| i.video.bv == video.bv && i.video.pic == video.pic)
+                .and_then(|i| old.swap_remove(i).layers.cover);
+            self.items.push(Item {
+                video,
+                layers: Layers {
+                    cover,
+                    ..Default::default()
+                },
+            });
+        }
+        // Recommendations can echo the previous page once. Never spin on a stale feed.
+        self.stale_pages = if append && before == self.items.len() {
+            self.stale_pages + 1
+        } else {
+            0
+        };
+        self.more = more && !empty && self.stale_pages < 2;
+    }
+}
+
 #[derive(Default)]
 enum Login {
     #[default]
@@ -136,6 +183,8 @@ enum Login {
 pub struct VideoMap {
     net: Option<Network>,
     page: u32,
+    slots: mix::Slots,
+    next_fetch: Option<Instant>,
     groups: [Collection; 4],
     camera: Camera,
     cells: Vec<layout::Cell>,
@@ -157,6 +206,10 @@ pub struct VideoMap {
     theme: u32,
     preview: bool,
     placeholder: [Option<Pixmap>; 4],
+    last_volume: Option<f32>,
+    desktop: bool,
+    dark: bool,
+    discussion: discussion::Discussion,
 }
 impl VideoMap {
     /// Keep the pending QR poll alive while the phone switches to Bilibili
@@ -171,6 +224,7 @@ impl VideoMap {
     }
     pub fn suspend(&mut self) {
         self.blank_since = None;
+        self.discussion = Default::default();
         self.settings_open = false;
         self.river = Default::default();
         self.expansion = None;
@@ -219,6 +273,7 @@ impl VideoMap {
         }
     }
     pub fn refresh(&mut self) {
+        self.next_fetch = None;
         self.page = self.page % 100 + 1;
         self.begin(Request::Refresh(self.page));
     }
@@ -242,6 +297,8 @@ impl VideoMap {
         // Detach the old worker immediately, including queued private results.
         self.net = None;
         self.groups = Default::default();
+        self.slots = Default::default();
+        self.discussion = Default::default();
         self.user = None;
         self.after_login = None;
         self.pending = false;
@@ -270,35 +327,14 @@ impl VideoMap {
     fn drain(&mut self) {
         while let Some(msg) = self.net.as_ref().and_then(Network::next) {
             match msg {
-                Update::List(group, list) => {
-                    let g = &mut self.groups[group as usize];
-                    match list {
-                        Ok(items) => {
-                            g.error = None;
-                            let mut old = std::mem::take(&mut g.items);
-                            g.items = items
-                                .into_iter()
-                                .map(|video| {
-                                    let layers = old
-                                        .iter()
-                                        .position(|v| {
-                                            v.video.bv == video.bv && v.video.pic == video.pic
-                                        })
-                                        .map(|i| {
-                                            let item = old.swap_remove(i);
-                                            Layers {
-                                                cover: item.layers.cover,
-                                                ..Default::default()
-                                            }
-                                        })
-                                        .unwrap_or_default();
-                                    Item { video, layers }
-                                })
-                                .collect();
-                        }
-                        Err(e) => {
-                            g.error = Some(e);
-                        }
+                Update::List(group, list, append, more) => {
+                    if !append && list.is_ok() {
+                        self.slots.clear();
+                    }
+                    let feed = &mut self.groups[group as usize];
+                    feed.receive(list, append, more);
+                    if append {
+                        self.slots.trim(group, feed, &self.cells);
                     }
                 }
                 Update::Cover(group, bv, detail, pic) => {
@@ -384,6 +420,15 @@ impl VideoMap {
             }
             thread::sleep(Duration::from_millis(15));
         }
+    }
+    pub fn set_dark(&mut self, dark: bool) {
+        self.dark = dark;
+    }
+    pub fn show_app(&mut self, ui: &mut Ui, desktop: bool) {
+        self.desktop = desktop;
+        ui.dark_mode(self.dark || self.player_area().is_some());
+        self.set_player_safe_area(ui.content_bounds());
+        self.show(ui, ui.bounds());
     }
     pub fn show(&mut self, ui: &mut Ui, r: Rect) {
         self.show_canvas(ui, r);

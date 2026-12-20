@@ -1,9 +1,15 @@
 //! Assign each world position once. Scrolling admits more of the chosen
 //! source from the leading edge without swapping videos under the pointer.
-use crate::{Group, layout::Cell};
+use crate::{Collection, Group, Request, VideoMap, layout::Cell};
+use luma_ui::{Rect, Ui};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 pub struct Preferences {
     pub effects: bool,
+    pub launch: bool,
     pub flow: bool,
     pub shadows: bool,
     pub directional: bool,
@@ -14,6 +20,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             effects: true,
+            launch: false,
             flow: true,
             shadows: true,
             directional: true,
@@ -99,5 +106,185 @@ impl Preferences {
             true
         });
         counts
+    }
+}
+
+/// Pins belong to world coordinates, so offscreen discs keep their identities
+/// on the return trip. A BV may belong to several feeds but owns just one pin.
+#[derive(Default)]
+pub(super) struct Slots {
+    pins: HashMap<[i64; 2], (Group, usize)>,
+    taken: HashSet<String>,
+}
+
+impl Slots {
+    pub fn clear(&mut self) {
+        self.pins.clear();
+        self.taken.clear();
+    }
+
+    /// Roll the oldest pages out in batches. Visible ranks are remapped
+    /// before input is handled, so a very long pan can keep loading pages.
+    pub fn trim(&mut self, group: Group, feed: &mut Collection, cells: &[Cell]) {
+        if feed.items.len() <= 512 {
+            return;
+        }
+        let mut keep = vec![false; feed.items.len()];
+        for c in cells.iter().filter(|c| c.group == group) {
+            keep[c.rank] = true;
+        }
+        let mut ranks = vec![None; feed.items.len()];
+        let mut count = 0;
+        let mut removed = 0;
+        for (i, pinned) in keep.into_iter().enumerate() {
+            if !pinned && removed < 128 {
+                removed += 1;
+            } else {
+                ranks[i] = Some(count);
+                count += 1;
+            }
+        }
+        self.pins.retain(|_, (source, rank)| {
+            if *source != group {
+                return true;
+            }
+            if let Some(next) = ranks[*rank] {
+                *rank = next;
+                true
+            } else {
+                self.taken.remove(&feed.items[*rank].video.bv);
+                false
+            }
+        });
+        let mut ranks = ranks.into_iter();
+        feed.items.retain(|_| ranks.next().unwrap().is_some());
+    }
+
+    fn pin(
+        &mut self,
+        cell: &mut Cell,
+        groups: &[Collection; 4],
+        filter: Option<Group>,
+        cursors: &mut [usize; 4],
+    ) -> bool {
+        if let Some(&(g, rank)) = self.pins.get(&cell.grid) {
+            cell.group = g;
+            cell.rank = rank;
+            return true;
+        }
+        let first = cell.group as usize;
+        for shift in 0..if filter.is_some() { 1 } else { 4 } {
+            let i = (first + shift) % 4;
+            let items = &groups[i].items;
+            let mut rank = cell.rank;
+            if rank >= items.len() || self.taken.contains(&items[rank].video.bv) {
+                while cursors[i] < items.len() && self.taken.contains(&items[cursors[i]].video.bv) {
+                    cursors[i] += 1;
+                }
+                rank = cursors[i];
+            }
+            if let Some(item) = items.get(rank) {
+                self.taken.insert(item.video.bv.clone());
+                cell.group = Group::ALL[i];
+                cell.rank = rank;
+                self.pins.insert(cell.grid, (cell.group, rank));
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl VideoMap {
+    pub(super) fn unique_cells(&mut self, area: Rect) -> ([usize; 4], bool) {
+        let lengths = self.groups.each_ref().map(|g| g.items.len());
+        self.preferences
+            .assign(&mut self.cells, self.filter, lengths, self.user.is_some());
+        let mut counts = [0; 4];
+        let mut badge = [false; 4];
+        let mut cursors = [0; 4];
+        let mut short = false;
+        if self
+            .cells
+            .iter()
+            .any(|c| !self.slots.pins.contains_key(&c.grid))
+        {
+            let distance =
+                |c: &Cell| (c.point[0] - area.cx()).powi(2) + (c.point[1] - area.cy()).powi(2);
+            self.cells
+                .sort_unstable_by(|a, b| distance(a).total_cmp(&distance(b)));
+            // Once a finite feed ends, allow offscreen items to re-enter on
+            // another edge. Never change a visible pin or duplicate its BV.
+            if !self
+                .groups
+                .iter()
+                .enumerate()
+                .any(|(i, g)| g.more && self.filter.is_none_or(|f| f as usize == i))
+                && !self.pending
+                && !self.slots.pins.is_empty()
+            {
+                let visible: HashSet<_> = self.cells.iter().map(|c| c.grid).collect();
+                self.slots.pins.retain(|grid, &mut (g, i)| {
+                    if visible.contains(grid) {
+                        return true;
+                    }
+                    self.slots
+                        .taken
+                        .remove(&self.groups[g as usize].items[i].video.bv);
+                    false
+                });
+            }
+        }
+        self.cells.retain_mut(|cell| {
+            let index = cell.group as usize;
+            if lengths[index] == 0 && !self.slots.pins.contains_key(&cell.grid) {
+                return !std::mem::replace(&mut badge[index], true);
+            }
+            if !self
+                .slots
+                .pin(cell, &self.groups, self.filter, &mut cursors)
+            {
+                short = true;
+                return false;
+            }
+            counts[cell.group as usize] += 1;
+            true
+        });
+        (counts, short)
+    }
+
+    pub(super) fn fill_canvas(&mut self, ui: &mut Ui, short: bool) {
+        if self.pending
+            || self.preview
+            || self.net.is_none()
+            || self.expanded()
+            || (self.cells.is_empty() && !short)
+        {
+            return;
+        }
+        let mut available = 0;
+        let mask = std::array::from_fn(|i| {
+            if self.filter.is_some_and(|f| f as usize != i) {
+                return false;
+            }
+            let group = &self.groups[i];
+            available += group.items.len();
+            group.more
+        });
+        if !mask.contains(&true) || (!short && available > self.slots.pins.len() + 6) {
+            return;
+        }
+        let now = ui.frame_time();
+        if let Some(next) = self.next_fetch
+            && next > now
+        {
+            ui.request_redraw_after(next - now);
+            return;
+        }
+        self.pending = self.net.as_ref().unwrap().request(Request::More(mask));
+        self.next_fetch = Some(now + Duration::from_millis(750));
+        if !self.pending {
+            ui.request_redraw_after(Duration::from_millis(750));
+        }
     }
 }

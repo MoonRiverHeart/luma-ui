@@ -129,6 +129,7 @@ impl Player {
                 (c"demuxer-max-bytes", c"6MiB"),
                 (c"demuxer-max-back-bytes", c"1MiB"),
                 (c"referrer", c"https://www.bilibili.com/"),
+                (c"user-agent", c"Mozilla/5.0 LumaUI"),
                 (c"network-timeout", c"12"),
             ] {
                 if (me.api.option)(handle, name.as_ptr(), value.as_ptr()) < 0 {
@@ -247,6 +248,7 @@ pub struct Decoder {
 }
 enum Message {
     Resize([u32; 2]),
+    Volume(f32),
     Action(PlayerCommand),
 }
 impl Decoder {
@@ -289,6 +291,9 @@ impl Decoder {
             map.playback_error(error);
         }
     }
+    pub fn set_volume(&self, volume: f32) {
+        let _ = self.tx.send(Message::Volume(volume));
+    }
     pub fn command(&self, cmd: PlayerCommand) {
         let _ = self.tx.send(Message::Action(cmd));
     }
@@ -310,6 +315,9 @@ fn decode(
             Ok(Message::Resize(s)) => {
                 size = s;
                 redraw = true;
+            }
+            Ok(Message::Volume(v)) => {
+                p.command(&["set", "volume", &(v * 100.).round().to_string()])?
             }
             Ok(Message::Action(action)) => match action {
                 PlayerCommand::Play => {

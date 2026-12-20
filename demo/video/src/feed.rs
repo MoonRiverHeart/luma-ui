@@ -26,10 +26,11 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 pub enum Request {
     Refresh(u32),
+    More([bool; 4]),
     Login,
 }
 pub enum Update {
-    List(Group, Result<Vec<Video>>),
+    List(Group, Result<Vec<Video>>, bool, bool),
     Code(Box<QrCode>),
     Scanned,
     SignedIn(String, bool),
@@ -85,6 +86,8 @@ impl Network {
         let current = epoch.clone();
         thread::spawn(move || {
             let mut auth = Session::new(Device, preview);
+            let mut pages = [0; 4];
+            let mut offset = None;
             for (id, request) in rx {
                 let live = || id == current.load(Ordering::Relaxed);
                 let send = |v| live() && tx.send((id, v)).is_ok();
@@ -119,7 +122,16 @@ impl Network {
                             }
                         }
                     }
-                    Request::Refresh(page) => {
+                    Request::Refresh(_) | Request::More(_) => {
+                        let (mask, append) = match request {
+                            Request::Refresh(page) => {
+                                pages = [page, page, 1, 1];
+                                offset = None;
+                                ([true; 4], false)
+                            }
+                            Request::More(mask) => (mask, true),
+                            Request::Login => unreachable!(),
+                        };
                         if let Some(a) = &auth.account
                             && auth.saved
                         {
@@ -129,15 +141,24 @@ impl Network {
                             if !live() {
                                 break;
                             }
-                            if group.private() && auth.account.is_none() {
+                            let index = group as usize;
+                            if !mask[index] || (group.private() && auth.account.is_none()) {
                                 continue;
                             }
-                            let list = list(&agent, group, auth.account.as_ref(), page);
+                            let page = pages[index];
+                            let list =
+                                list(&agent, group, auth.account.as_ref(), page, &mut offset);
+                            pages[index] += 1;
+                            let more = match group {
+                                Group::Likes => false,
+                                Group::Following => offset.is_some(),
+                                _ => true,
+                            };
                             if auth.account.is_some() && matches!(list, Err(EXPIRED)) {
                                 send(Update::Expired);
                                 break;
                             }
-                            if !send(Update::List(group, list)) {
+                            if !send(Update::List(group, list, append, more)) {
                                 break;
                             }
                         }
@@ -157,7 +178,10 @@ impl Network {
         self.epoch.fetch_add(1, Ordering::Relaxed);
     }
     pub fn request(&self, job: Request) -> bool {
-        self.cancel();
+        // Pagination leaves in-flight thumbnails and their replies intact.
+        if !matches!(job, Request::More(_)) {
+            self.cancel();
+        }
         self.calls
             .try_send((self.epoch.load(Ordering::Relaxed), job))
             .is_ok()
@@ -196,7 +220,7 @@ pub(super) fn client() -> Agent {
         .build()
         .into()
 }
-pub(super) fn get(
+fn request_json(
     agent: &Agent,
     path: &str,
     session: Option<&str>,
@@ -225,7 +249,23 @@ pub(super) fn get(
         .limit(2 * 1024 * 1024)
         .read_to_vec()
         .map_err(|_| "读取失败")?;
-    let mut data: Value = serde_json::from_slice(&body).map_err(|_| "响应格式变化")?;
+    let data: Value = serde_json::from_slice(&body).map_err(|_| "响应格式变化")?;
+    Ok((data, token))
+}
+
+pub(super) fn public_nav(agent: &Agent) -> Option<Value> {
+    // The guest navigation response contains public WBI parameters even
+    // though the account portion reports "not signed in".
+    let (mut json, _) = request_json(agent, &format!("{API}/x/web-interface/nav"), None).ok()?;
+    matches!(json["code"].as_i64(), Some(0 | -101)).then(|| json["data"]["wbi_img"].take())
+}
+
+pub(super) fn get(
+    agent: &Agent,
+    path: &str,
+    session: Option<&str>,
+) -> Result<(Value, Option<String>)> {
+    let (mut data, token) = request_json(agent, path, session)?;
     match data["code"].as_i64() {
         Some(0) => Ok((data["data"].take(), token)),
         Some(-101) => Err(EXPIRED),
@@ -298,7 +338,13 @@ fn login(
     Err("二维码已过期")
 }
 
-fn list(agent: &Agent, group: Group, account: Option<&Account>, page: u32) -> Result<Vec<Video>> {
+fn list(
+    agent: &Agent,
+    group: Group,
+    account: Option<&Account>,
+    page: u32,
+    offset: &mut Option<String>,
+) -> Result<Vec<Video>> {
     let path = match group {
         Group::Recommend => format!(
             "/x/web-interface/index/top/feed/rcmd?ps=20&fresh_idx={page}&fresh_idx_1h={page}"
@@ -308,13 +354,28 @@ fn list(agent: &Agent, group: Group, account: Option<&Account>, page: u32) -> Re
             "/x/space/like/video?vmid={}",
             account.ok_or("请先登录")?.mid
         ),
-        Group::Following => "/x/polymer/web-dynamic/v1/feed/all?type=video&page=1".into(),
+        Group::Following => format!(
+            "/x/polymer/web-dynamic/v1/feed/all?type=video&page={page}&offset={}",
+            offset.as_deref().unwrap_or("")
+        ),
     };
     let (data, _) = get(
         agent,
         &format!("{API}{path}"),
         account.map(|a| a.session.as_str()),
     )?;
+    if group == Group::Following {
+        *offset = data["offset"]
+            .as_str()
+            .filter(|s| {
+                data["has_more"].as_bool() != Some(false)
+                    && !s.is_empty()
+                    && s.len() <= 32
+                    && s.bytes().all(|b| b.is_ascii_digit())
+                    && Some(*s) != offset.as_deref()
+            })
+            .map(str::to_owned);
+    }
     parse(group, &data)
 }
 fn parse(group: Group, data: &Value) -> Result<Vec<Video>> {

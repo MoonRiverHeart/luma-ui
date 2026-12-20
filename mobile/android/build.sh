@@ -29,15 +29,26 @@ done
 java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -bootclasspath "$platform:$tools/core-lambda-stubs.jar" \
     -d "$work/classes" mobile/android/src/dev/luma/demo/*.java
 "$tools/d8" --min-api 24 --lib "$platform" --output "$work" "$work"/classes/dev/luma/demo/*.class
-"$tools/aapt2" link -I "$platform" --manifest mobile/android/AndroidManifest.xml -A "$work/assets" -o "$work/base.apk"
-(cd "$work"; zip -q base.apk classes.dex lib/*/*.so)
-"$tools/zipalign" -f -P 16 4 "$work/base.apk" "$work/aligned.apk"
 key="$out/demo.p12"
 if [[ ! -f "$key" ]]; then
     keytool -genkeypair -storetype PKCS12 -keystore "$key" -storepass android -alias demo \
         -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Luma UI Demo"
 fi
-apk="$out/luma-demo.apk"
-"$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$apk" "$work/aligned.apk"
-"$tools/apksigner" verify --verbose "$apk"
-echo "$apk"
+for app in demo video; do
+    mkdir -p "$work/$app/res/mipmap-xxxhdpi"
+    cp "icons/$app.png" "$work/$app/res/mipmap-xxxhdpi/launcher.png"
+    manifest="$work/$app/AndroidManifest.xml"
+    if [[ "$app" == video ]]; then
+        sed 's/package="dev.luma.demo"/package="dev.luma.video"/;s/android:label="Luma UI"/android:label="Luma Video"/' mobile/android/AndroidManifest.xml >"$manifest"
+    else
+        sed '/android.permission.INTERNET/d' mobile/android/AndroidManifest.xml >"$manifest"
+    fi
+    "$tools/aapt2" compile --dir "$work/$app/res" -o "$work/$app/resources.zip"
+    "$tools/aapt2" link -I "$platform" --manifest "$manifest" -A "$work/assets" -o "$work/base.apk" "$work/$app/resources.zip"
+    (cd "$work"; zip -q base.apk classes.dex lib/*/*.so)
+    "$tools/zipalign" -f -P 16 4 "$work/base.apk" "$work/aligned.apk"
+    apk="$out/luma-$app.apk"
+    "$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$apk" "$work/aligned.apk"
+    "$tools/apksigner" verify "$apk"
+    echo "$apk"
+done

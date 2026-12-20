@@ -302,6 +302,12 @@ pub(super) struct Session {
     duration: f64,
     updated: Instant,
     command: Option<PlayerCommand>,
+    volume: f32,
+    unmuted: f32,
+    volume_popup: bool,
+    fullscreen: bool,
+    last_input: Instant,
+    pointer: Option<[f32; 2]>,
 }
 impl Session {
     fn start(video: VideoPlayer) -> Self {
@@ -318,6 +324,9 @@ impl Session {
                 let _ = tx.send(Reply::Media(Err(e)));
             }
         });
+        Self::new(rx)
+    }
+    fn new(rx: mpsc::Receiver<Reply>) -> Self {
         Self {
             rx,
             sources: Sources::default(),
@@ -330,6 +339,12 @@ impl Session {
             duration: 0.,
             updated: Instant::now(),
             command: None,
+            volume: 1.,
+            unmuted: 1.,
+            volume_popup: false,
+            fullscreen: false,
+            last_input: Instant::now(),
+            pointer: None,
         }
     }
     fn clock(&self) -> f64 {
@@ -340,7 +355,7 @@ impl Session {
         };
         (self.position + drift).min(self.duration.max(self.position))
     }
-    fn draw(&mut self, ui: &mut Ui, stage: Rect, frame: Option<&Pixmap>, bottom: f32) {
+    fn draw(&mut self, ui: &mut Ui, stage: Rect, frame: Option<&Pixmap>, safe: Rect) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Reply::Media(Ok((sources, aspect))) => {
@@ -372,9 +387,18 @@ impl Session {
                 .text(msg, "正在加载视频", Text::new(15., 0xffffff).center());
             return;
         }
-        let area = Rect::new(stage.x, stage.y, stage.w, (stage.h - 48. - bottom).max(1.));
-        let bar = Rect::new(stage.x, area.bottom(), stage.w, 48. + bottom);
-        ui.paint.rounded(bar, 0., 0x161616);
+        let area = if self.fullscreen {
+            stage
+        } else {
+            Rect::new(
+                stage.x,
+                stage.y,
+                stage.w,
+                (safe.bottom() - stage.y - 48.).max(1.),
+            )
+        };
+        let w = (safe.w - 12.).clamp(204., 982.);
+        let bar = Rect::new(safe.cx() - w / 2., safe.bottom() - 46., w, 42.);
         if let Some(image) = frame {
             ui.paint.sprite(area, area, image, true);
         } else {
@@ -388,8 +412,38 @@ impl Session {
             self.timeline.draw(ui, picture, time);
         }
         let playing = self.state == PlaybackState::Playing;
-        let btn = Rect::new(bar.x + 8., bar.y + 5., 57., 38.);
-        let dm = Rect::new(bar.right() - 71., bar.y + 5., 63., 38.);
+        let now = ui.frame_time();
+        let tap = ui.canvas_input(area);
+        let timeout = Duration::from_millis(2600);
+        let hidden = self.fullscreen
+            && playing
+            && !self.volume_popup
+            && now.saturating_duration_since(self.last_input) >= timeout;
+        if tap.hover != self.pointer || tap.tapped.is_some() || tap.contact.is_some() {
+            self.pointer = tap.hover;
+            self.last_input = now;
+        }
+        let space = ui.shortcut(Key::Space);
+        if hidden && now != self.last_input && !space {
+            self.wake(ui, frame.is_some(), playing);
+            return;
+        }
+        if self.fullscreen && playing && !self.volume_popup {
+            ui.request_redraw_after(
+                timeout.saturating_sub(now.saturating_duration_since(self.last_input)),
+            );
+        }
+        ui.paint.rounded(bar, 21., 0x24272a);
+        let narrow = w < 510.;
+        let btn = Rect::new(
+            bar.x + 4.,
+            bar.y + 3.,
+            if w < 320. { 41. } else { 52. },
+            36.,
+        );
+        let full = Rect::new(bar.right() - 44., btn.y, 40., btn.h);
+        let dm = Rect::new(full.x - 49., btn.y, 48., btn.h);
+        let audio = Rect::new(dm.x - if narrow { 37. } else { 135. }, btn.y, 36., btn.h);
         let toggle = |ui: &mut Ui, r: Rect, title: &str, on: bool| {
             ui.clickable_at(r, |p, over, _| {
                 p.control(
@@ -406,7 +460,7 @@ impl Session {
                 p.text(r, title, Text::new(14., 0xffffff).center());
             })
         };
-        if toggle(
+        let button = toggle(
             ui,
             btn,
             if playing {
@@ -417,25 +471,124 @@ impl Session {
                 "播放"
             },
             false,
-        ) || ui.clickable_at(area, |_, _, _| {})
-            || ui.shortcut(Key::Space)
-        {
+        );
+        let outside = tap.tapped.is_some_and(|p| !bar.contains(p));
+        if button || (outside && !hidden && !self.volume_popup) || space {
             self.command = Some(if playing {
                 PlayerCommand::Pause
             } else {
                 PlayerCommand::Play
             });
+            self.last_input = now;
             ui.request_redraw();
+        }
+        if outside {
+            self.volume_popup = false;
         }
         if toggle(ui, dm, "弹幕", self.enabled) {
             self.enabled = !self.enabled;
+            self.last_input = now;
             ui.request_redraw();
         }
-        let label_width = if stage.w >= 480. { 116. } else { 0. };
+        if ui.clickable_at(full, |p, hot, _| {
+            if hot {
+                p.circle(full.cx(), full.cy(), 17., 0x46494c);
+            }
+            let x = full.cx();
+            let y = full.cy();
+            for a in [-1., 1.] {
+                for b in [-1., 1.] {
+                    let (start, end) = if self.fullscreen { (3., 9.) } else { (9., 3.) };
+                    p.line(
+                        &[
+                            (x + a * end, y + b * start),
+                            (x + a * start, y + b * start),
+                            (x + a * start, y + b * end),
+                        ],
+                        2.,
+                        0xffffff,
+                    )
+                }
+            }
+        }) {
+            self.fullscreen = !self.fullscreen;
+            self.volume_popup = false;
+            self.last_input = now;
+            ui.request_redraw();
+        }
+        if ui.clickable_at(audio, |p, hot, _| {
+            let (x, y) = (audio.cx(), audio.cy());
+            if hot {
+                p.circle(x, y, 17., 0x46494c);
+            }
+            p.line(
+                &[
+                    (x - 9., y - 3.),
+                    (x - 5., y - 3.),
+                    (x, y - 8.),
+                    (x, y + 8.),
+                    (x - 5., y + 3.),
+                    (x - 9., y + 3.),
+                    (x - 9., y - 3.),
+                ],
+                1.8,
+                0xffffff,
+            );
+            if self.volume <= 0. {
+                p.line(&[(x + 4., y - 3.), (x + 10., y + 3.)], 1.8, 0xffffff);
+                p.line(&[(x + 4., y + 3.), (x + 10., y - 3.)], 1.8, 0xffffff);
+            } else {
+                p.line(
+                    &[(x + 4., y - 3.), (x + 5., y), (x + 4., y + 3.)],
+                    1.8,
+                    0xffffff,
+                );
+                if self.volume > 0.5 {
+                    p.line(
+                        &[(x + 8., y - 6.), (x + 10., y), (x + 8., y + 6.)],
+                        1.8,
+                        0xffffff,
+                    );
+                }
+            }
+        }) {
+            if narrow {
+                self.volume_popup = !self.volume_popup;
+            } else {
+                self.volume = if self.volume > 0. { 0. } else { self.unmuted };
+            }
+            self.last_input = now;
+            ui.request_redraw();
+        }
+        if !narrow || self.volume_popup {
+            let slider = if narrow {
+                let tray = Rect::new(bar.right() - 205., bar.y - 50., 200., 44.);
+                ui.paint.rounded(tray, 22., 0x24272a);
+                ui.paint.text(
+                    Rect::new(tray.x + 7., tray.y, 47., 44.),
+                    &format!("{:.0}%", self.volume * 100.),
+                    Text::new(13., 0xffffff).center(),
+                );
+                Rect::new(tray.x + 60., tray.y, 124., 44.)
+            } else {
+                Rect::new(audio.right() + 3., btn.y, 82., btn.h)
+            };
+            let v = ui.canvas_input(slider.inset(-4.));
+            if let Some([x, _]) = v.tapped.or(v.drag_position).or(v.contact) {
+                self.volume = ((x - slider.x) / slider.w).clamp(0., 1.);
+                if self.volume > 0. {
+                    self.unmuted = self.volume;
+                }
+                self.last_input = now;
+                ui.request_redraw();
+            }
+            track(ui, slider, self.volume);
+        }
+        let label_width = if w >= 630. { 110. } else { 0. };
         let seek = Rect::new(
             btn.right() + 13.,
             btn.y,
-            dm.x - btn.right() - 26. - label_width,
+            audio.x - btn.right() - 26. - label_width,
             btn.h,
         );
         let input = ui.canvas_input(seek);
@@ -449,18 +602,10 @@ impl Session {
                 ui.request_redraw();
             }
         }
-        let track = Rect::new(seek.x, seek.cy() - 2., seek.w, 4.);
-        ui.paint.rounded(track, 2., 0x5a5958);
-        ui.paint.rounded(
-            Rect {
-                w: seek.w * pct,
-                ..track
-            },
-            2.,
-            0xe38060,
-        );
-        ui.paint
-            .circle(seek.x + seek.w * pct, seek.cy(), 5., 0xffffff);
+        if input.held || input.hover.is_some() {
+            self.last_input = now;
+        }
+        track(ui, seek, pct);
         if label_width > 0. {
             let stamp = |t: f64| format!("{:02}:{:02}", t as u64 / 60, t as u64 % 60);
             ui.paint.text(
@@ -469,34 +614,65 @@ impl Session {
                 Text::new(13., 0xffffff).center(),
             );
         }
+        self.wake(ui, frame.is_some(), playing);
+    }
+    fn wake(&self, ui: &mut Ui, has_frame: bool, playing: bool) {
         if playing {
             if self.enabled && !self.timeline.items.is_empty() {
                 ui.request_animation_frame();
             } else {
                 // Native video continues independently when comments are off.
                 // Desktop needs frame copies, mobile only needs the progress bar.
-                ui.request_redraw_after(Duration::from_millis(if frame.is_some() {
-                    16
-                } else {
-                    90
-                }));
+                ui.request_redraw_after(Duration::from_millis(if has_frame { 16 } else { 90 }));
             }
         }
     }
 }
+fn track(ui: &mut Ui, r: Rect, pct: f32) {
+    let track = Rect::new(r.x, r.cy() - 2., r.w, 4.);
+    ui.paint.rounded(track, 2., 0x5a5958);
+    ui.paint.rounded(
+        Rect {
+            w: track.w * pct,
+            ..track
+        },
+        2.,
+        0xe38060,
+    );
+    ui.paint.circle(r.x + r.w * pct, r.cy(), 5., 0xffffff);
+}
 impl VideoMap {
+    pub fn volume(&self) -> f32 {
+        self.media
+            .as_ref()
+            .map_or(self.last_volume.unwrap_or(1.), |s| s.volume)
+    }
+    pub fn fullscreen(&self) -> bool {
+        self.media.as_ref().is_some_and(|s| s.fullscreen)
+    }
+    pub fn leave_fullscreen(&mut self) -> bool {
+        if let Some(s) = &mut self.media
+            && s.fullscreen
+        {
+            s.fullscreen = false;
+            s.volume_popup = false;
+            return true;
+        }
+        false
+    }
     pub fn native_player(&mut self, ui: &mut Ui, frame: Option<&Pixmap>) {
         let Some(stage) = self.player_area() else {
             return;
         };
         if let Some(request) = self.take_player() {
-            self.media = Some(Session::start(request));
+            let mut session = Session::start(request);
+            session.volume = self.volume();
+            self.media = Some(session);
         }
+        let safe = self.safe_canvas(stage);
         if let Some(s) = &mut self.media {
-            let bottom = self
-                .player_safe
-                .map_or(0., |r| (stage.bottom() - r.bottom()).max(0.));
-            s.draw(ui, stage, frame, bottom);
+            s.draw(ui, stage, frame, safe);
+            self.last_volume = Some(s.volume);
         }
     }
     pub fn take_stream(&mut self) -> Option<String> {
@@ -539,6 +715,43 @@ impl VideoMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn volume_and_fullscreen_controls_work_on_both_bar_sizes() {
+        use luma_ui::{Context, Event, TouchPhase};
+        for width in [380, 900] {
+            let mut session = Session::new(mpsc::channel().1);
+            session.state = PlaybackState::Playing;
+            session.duration = 120.;
+            let mut ctx = Context::default();
+            let mut pix = Pixmap::new(width, 440).unwrap();
+            let mut render = |ctx: &mut Context, s: &mut Session| {
+                ctx.render(&mut pix, 1., |ui| {
+                    s.draw(ui, ui.bounds(), None, ui.bounds())
+                });
+            };
+            let right = width as f32 - 6.;
+            render(&mut ctx, &mut session);
+            let mut tap = |ctx: &mut Context, s: &mut Session, x, y| {
+                for phase in [TouchPhase::Start, TouchPhase::End] {
+                    ctx.event(Event::Touch { id: 3, phase, x, y });
+                    render(ctx, s);
+                }
+            };
+            if width < 510 {
+                tap(&mut ctx, &mut session, right - 112., 415.);
+                assert!(session.volume_popup);
+                tap(&mut ctx, &mut session, right - 83., 366.);
+            } else {
+                tap(&mut ctx, &mut session, right - 148., 415.);
+            }
+            assert!((session.volume - 0.5).abs() < 0.02, "{}", session.volume);
+            tap(&mut ctx, &mut session, right - 24., 415.);
+            assert!(session.fullscreen);
+            tap(&mut ctx, &mut session, right - 24., 415.);
+            assert!(!session.fullscreen);
+            assert!(session.command.is_none());
+        }
+    }
     #[test]
     fn fallbacks_are_validated_distinct_and_bounded() {
         let sources = Sources::from_part(&serde_json::json!({

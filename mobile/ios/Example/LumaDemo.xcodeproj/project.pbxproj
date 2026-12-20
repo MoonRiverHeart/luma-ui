@@ -19,7 +19,7 @@
 		};
 		010000000000000000000002 = {
 			isa = PBXGroup;
-			children = (010000000000000000000005, 010000000000000000000018, 010000000000000000000003);
+			children = (010000000000000000000020, 010000000000000000000005, 010000000000000000000018, 010000000000000000000003);
 			sourceTree = "<group>";
 		};
 		010000000000000000000003 = {
@@ -31,7 +31,7 @@
 		010000000000000000000004 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 010000000000000000000011;
-			buildPhases = (010000000000000000000012, 010000000000000000000013);
+			buildPhases = (010000000000000000000022, 010000000000000000000012, 010000000000000000000013);
 			buildRules = ();
 			dependencies = ();
 			name = LumaDemo;
@@ -40,6 +40,9 @@
 			productReference = 010000000000000000000006;
 			productType = "com.apple.product-type.application";
 		};
+		010000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		010000000000000000000021 = {isa = PBXBuildFile; fileRef = 010000000000000000000020; };
+		010000000000000000000022 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (010000000000000000000021); runOnlyForDeploymentPostprocessing = 0; };
 		010000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumaDemoApp.swift; sourceTree = "<group>"; };
 		010000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = LumaDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		010000000000000000000007 = {isa = PBXBuildFile; fileRef = 010000000000000000000005; };

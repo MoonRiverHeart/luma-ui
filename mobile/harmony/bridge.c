@@ -110,6 +110,22 @@ static napi_value delay(napi_env env, napi_callback_info info) {
     return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_delay(view) : -1);
 }
 
+static napi_value create_video(napi_env env, napi_callback_info info) {
+    return number(env, luma_create_video());
+}
+
+static napi_value video_fullscreen(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_video_fullscreen(view) : 0);
+}
+
+static napi_value video_volume(napi_env env, napi_callback_info info) {
+    uint32_t view;
+    napi_value value;
+    double n = arguments(env, info, 1, 1, &view, NULL) ? luma_video_volume(view) : 1;
+    return napi_create_double(env, n, &value) == napi_ok ? value : NULL;
+}
+
 static napi_value video_left(napi_env env, napi_callback_info info) {
     uint32_t view;
     napi_value value;
@@ -251,6 +267,9 @@ static napi_value init(napi_env env, napi_value exports) {
         {"destroy", 0, destroy, 0, 0, 0, napi_default, 0},
         {"suspend", 0, suspend_view, 0, 0, 0, napi_default, 0},
         {"safeInsets", 0, safe_insets, 0, 0, 0, napi_default, 0},
+        {"createVideo", 0, create_video, 0, 0, 0, napi_default, 0},
+        {"videoFullscreen", 0, video_fullscreen, 0, 0, 0, napi_default, 0},
+        {"videoVolume", 0, video_volume, 0, 0, 0, napi_default, 0},
         {"videoLeft", 0, video_left, 0, 0, 0, napi_default, 0},
         {"videoTop", 0, video_top, 0, 0, 0, napi_default, 0},
         {"videoStatus", 0, video_status, 0, 0, 0, napi_default, 0},

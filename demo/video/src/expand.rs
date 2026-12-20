@@ -122,6 +122,9 @@ impl VideoMap {
     }
     /// Distance from the native video surface to the bottom of the window.
     pub fn player_bottom(&self) -> f32 {
+        if self.fullscreen() {
+            return 0.;
+        }
         self.expansion
             .as_ref()
             .and_then(|e| {
@@ -170,6 +173,18 @@ impl VideoMap {
     }
     /// Draw after host chrome. A visible opaque player can skip the cover.
     pub fn show_player(&mut self, ui: &mut Ui, player_visible: bool) {
+        if self.fullscreen() {
+            if ui.shortcut(Key::Escape) {
+                self.leave_fullscreen();
+                ui.request_redraw();
+            } else {
+                if let Some(e) = &mut self.expansion {
+                    e.stage = Some(e.canvas);
+                }
+                ui.clear(0x000000);
+                return;
+            }
+        }
         let Some(e) = &self.expansion else { return };
         let b = e.canvas;
         let safe = self.safe_canvas(b);
@@ -189,7 +204,7 @@ impl VideoMap {
         let clicked = arrived && ui.clickable_at(back, |_, over, down| hot = over || down);
         if player_visible && arrived && !escape && !clicked {
             e.poster = None;
-            ui.paint.rounded(b, 0., 0x101010);
+            ui.paint.rounded(b, 0., 0x0d1012);
         } else {
             if e.poster.is_none() {
                 e.poster = e.face.as_ref().and_then(|face| poster(face, b));
@@ -202,13 +217,18 @@ impl VideoMap {
         }
         let y = safe.y + 46.;
         ui.paint
-            .rounded(Rect::new(b.x, b.y, b.w, y - b.y), 0., 0x161616);
+            .rounded(Rect::new(b.x, b.y, b.w, y - b.y), 0., 0x0d1012);
         ui.paint
             .control(back, 10., if hot { 0x514d4a } else { 0x323130 });
         ui.paint
             .text(back, "‹  返回", Text::new(15., 0xffffff).bold().center());
         ui.paint.text(
-            Rect::new(safe.x + 118., safe.y, safe.w - 134., 46.),
+            Rect::new(
+                safe.x + 118.,
+                safe.y,
+                safe.w - 134. - if self.desktop { 132. } else { 0. },
+                46.,
+            ),
             &e.title,
             Text::new(15., 0xffffff),
         );

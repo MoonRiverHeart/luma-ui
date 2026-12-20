@@ -8,6 +8,7 @@ use crate::{
 use luma_ui::{Pixmap, Rect, Text, Ui};
 
 pub struct App {
+    pub video_only: bool,
     night: bool,
     stars: bool,
     palette: usize,
@@ -25,6 +26,7 @@ pub struct App {
 impl Default for App {
     fn default() -> Self {
         Self {
+            video_only: false,
             night: false,
             stars: true,
             palette: 1,
@@ -49,6 +51,11 @@ impl App {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
+        if self.video_only {
+            self.demos.video.show_app(ui, false);
+            self.demos.video.native_player(ui, None);
+            return;
+        }
         ui.dark_mode(self.night);
         let b = ui.content_bounds();
         let t = ui.theme;
@@ -168,14 +175,6 @@ impl App {
                 if let Some(page) = nav::launcher(ui, body) {
                     self.page = page;
                 }
-                return;
-            }
-            Page::Video => {
-                self.demos.video.set_player_safe_area(ui.content_bounds());
-                // Paint up to the actual edges of the header and navigation.
-                let page = nav::video_bounds(ui.bounds(), bar, top + 34.);
-                self.demos.show(Page::Video, ui, page);
-                self.demos.video.native_player(ui, None);
                 return;
             }
             page => return self.demos.show(page, ui, body),

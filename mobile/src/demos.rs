@@ -19,7 +19,6 @@ impl Demos {
         match page {
             Page::Workbench => self.studio.image = None,
             Page::Music => self.music.pause(),
-            Page::Video => self.video.suspend(),
             Page::Motion => self.probe = Probe::default(),
             _ => {}
         }
@@ -37,7 +36,6 @@ impl Demos {
             Page::Workbench => self.studio.show(ui, r),
             Page::Activity => self.activity.show(ui, r),
             Page::Music => self.music.show(ui, r),
-            Page::Video => self.video.show(ui, r),
             Page::Counter => counter(ui, r, &mut self.count),
             Page::Agent => agent(ui, r, &mut self.task, &mut self.result),
             Page::Motion => self.probe.show(ui, r),
@@ -619,11 +617,7 @@ mod tests {
         for (i, page) in DEMOS.into_iter().enumerate() {
             p.tap(350., 758.);
             assert_eq!(p.app.page, Page::All);
-            if page == Page::Video {
-                p.tap(195., 680.);
-            } else {
-                p.tap(75. + (i % 3) as f32 * 125., 190. + (i / 3) as f32 * 168.);
-            }
+            p.tap(75. + (i % 3) as f32 * 125., 190. + (i / 3) as f32 * 168.);
             assert_eq!(p.app.page, page);
             if page == Page::Counter {
                 p.tap(306., 524.);

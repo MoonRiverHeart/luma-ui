@@ -1,3 +1,4 @@
+import { media } from '@kit.MediaKit';
 import { image } from '@kit.ImageKit';
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -56,7 +57,67 @@ struct Index {
   @State private videoLeft: number = 0;
   @State private videoTop: number = 0;
   @State private videoBottom: number = 0;
-  private controller: VideoController = new VideoController();
+  private surface: XComponentController = new XComponentController();
+  private player: media.AVPlayer | undefined = undefined;
+  private gain: number = -1;
+  private full: boolean = false;
+
+  private setFull(value: boolean): void {
+    if (value === this.full) return;
+    this.full = value;
+    this.host?.setWindowSystemBarEnable(value ? [] : ['status'])
+      .catch(() => console.warn('System bars unchanged'));
+    this.insetsDirty = true;
+  }
+
+  private stopMedia(): void {
+    const player = this.player;
+    this.player = undefined;
+    this.videoURL = '';
+    this.gain = -1;
+    this.setFull(false);
+    player?.release().catch(() => {});
+  }
+
+  private async openMedia(): Promise<void> {
+    const url = this.videoURL;
+    try {
+      const player = await media.createAVPlayer();
+      if (!this.visible || !url || url !== this.videoURL) {
+        await player.release();
+        return;
+      }
+      this.player = player;
+      const failed = (): void => {
+        if (player === this.player) this.reportVideo(4, 0);
+      };
+      player.on('error', failed);
+      player.on('timeUpdate', (ms: number) => {
+        if (player === this.player && this.playback > 0) this.reportVideo(this.playback, ms / 1000);
+      });
+      player.on('stateChange', (state: media.AVPlayerState) => {
+        if (player !== this.player) return;
+        if (state === 'initialized') {
+          player.surfaceId = this.surface.getXComponentSurfaceId();
+          player.prepare().catch(failed);
+        } else if (state === 'prepared') {
+          this.mediaDuration = player.duration / 1000;
+          this.gain = luma.videoVolume(this.viewId);
+          player.setVolume(this.gain);
+          player.play().catch(failed);
+        } else if (state === 'playing') this.reportVideo(1, player.currentTime / 1000);
+        else if (state === 'paused') this.reportVideo(2, player.currentTime / 1000);
+        else if (state === 'completed') this.reportVideo(3, this.mediaDuration);
+      });
+      const headers: Record<string, string> = {
+        'Referer': 'https://www.bilibili.com/',
+        'User-Agent': 'Mozilla/5.0 LumaUI/0.4.1'
+      };
+      await player.setMediaSource(media.createMediaSourceWithUrl(url, headers));
+    } catch {
+      if (url === this.videoURL) this.reportVideo(4, 0);
+    }
+  }
   private mediaDuration: number = 0;
   private mediaTime: number = 0;
   private playback: number = 0;
@@ -73,7 +134,8 @@ struct Index {
   onBackPress(): boolean {
     if (!this.videoURL) return false;
     luma.closeVideo(this.viewId);
-    this.videoURL = '';
+    if (this.full) this.setFull(false);
+    else this.stopMedia();
     this.requestFrame();
     return true;
   }
@@ -141,7 +203,7 @@ struct Index {
   }
 
   onPageHide(): void {
-    this.videoURL = '';
+    this.stopMedia();
     this.visible = false;
     this.revision++;
     clearTimeout(this.timer);
@@ -235,15 +297,23 @@ struct Index {
           this.playback = 0;
           this.videoURL = url;
         }
-        if (this.videoTop === 0) {
-          this.videoURL = '';
-        } else {
+        this.setFull(luma.videoFullscreen(id) !== 0);
+        if (this.full) this.videoTop = 0;
+        const nativePlayer = this.player;
+        if (!this.full && this.videoTop === 0) {
+          this.stopMedia();
+        } else if (nativePlayer && this.playback > 0 && this.playback < 4) {
+          const v = luma.videoVolume(id);
+          if (this.gain !== v) {
+            nativePlayer.setVolume(v);
+            this.gain = v;
+          }
           const cmd = luma.videoCommand(id);
-          if (cmd === -1) this.controller.pause();
+          if (cmd === -1) await nativePlayer.pause();
           else if (cmd === -2) {
-            if (this.playback === 3) this.controller.setCurrentTime(0);
-            this.controller.start();
-          } else if (cmd >= 0) this.controller.setCurrentTime(cmd / 1000);
+            if (this.playback === 3) nativePlayer.seek(0);
+            await nativePlayer.play();
+          } else if (cmd >= 0) nativePlayer.seek(cmd);
         }
       }
       if (luma.takeImageRequest(id)) this.chooseImage(id);
@@ -336,15 +406,8 @@ struct Index {
     Stack() {
       if (this.videoURL) {
         Column() {
-          Video({ src: this.videoURL, controller: this.controller })
-            .autoPlay(true).controls(false).objectFit(ImageFit.Contain)
-            .onPrepared((event) => { this.mediaDuration = event.duration; })
-            .onStart(() => this.reportVideo(1, this.mediaTime))
-            .onUpdate((event) => this.reportVideo(this.playback, event.time))
-            .onPause(() => this.reportVideo(2, this.mediaTime))
-            .onSeeked((event) => this.reportVideo(this.playback, event.time))
-            .onFinish(() => this.reportVideo(3, this.mediaDuration))
-            .onError(() => this.reportVideo(4, 0))
+          XComponent({ id: 'luma-video', type: XComponentType.SURFACE, controller: this.surface })
+            .onLoad(() => { this.openMedia(); })
             .layoutWeight(1).width('100%')
         }.width('100%').height('100%').backgroundColor('#000000')
           .padding({ left: this.videoLeft, top: this.videoTop, bottom: this.videoBottom })
@@ -354,7 +417,7 @@ struct Index {
           .onComplete(() => this.revealPage())
           .onError(() => this.revealPage())
       } else {
-        Image($r('app.media.app_icon')).syncLoad(true).width(80).height(80)
+        Image($r('app.media.launcher')).syncLoad(true).width(80).height(80)
       }
 
     }

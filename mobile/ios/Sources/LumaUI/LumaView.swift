@@ -5,7 +5,9 @@ import LumaCore
 
 /// The full view is painted. Controls respect the window's safe area.
 public final class LumaView: UIView {
-    private let handle = luma_create()
+    private let handle: UInt32
+    public var onFullscreenChange: ((Bool) -> Void)?
+    private var fullscreen = false
     private var wake: DispatchWorkItem?
     public var onDarkModeChange: ((Bool) -> Void)?
     private var dark = false
@@ -32,9 +34,14 @@ public final class LumaView: UIView {
     }
 
     private func syncPlayer() {
-        let top = CGFloat(luma_video_top(handle))
+        let full = luma_video_fullscreen(handle) != 0
+        if fullscreen != full {
+            fullscreen = full
+            onFullscreenChange?(full)
+        }
+        let top = full ? 0 : CGFloat(luma_video_top(handle))
         let bottom = CGFloat(luma_video_bottom(handle))
-        guard top > 0, let host = layer.superlayer, window != nil else {
+        guard full || top > 0, let host = layer.superlayer, window != nil else {
             removePlayer()
             return
         }
@@ -57,9 +64,12 @@ public final class LumaView: UIView {
             host.insertSublayer(video, below: layer)
             movie = video
             player = native
+            native.volume = luma_video_volume(handle)
             native.play()
         }
         guard let player else { return }
+        let gain = luma_video_volume(handle)
+        if player.volume != gain { player.volume = gain }
         let left = CGFloat(luma_video_left(handle))
         let area = CGRect(x: left, y: top, width: max(0, bounds.width - left),
                           height: max(0, bounds.height - top - bottom))
@@ -120,7 +130,12 @@ public final class LumaView: UIView {
         }
     }
 
-    public override init(frame: CGRect) {
+    public override convenience init(frame: CGRect) {
+        self.init(frame: frame, videoOnly: false)
+    }
+
+    public init(frame: CGRect, videoOnly: Bool) {
+        handle = videoOnly ? luma_create_video() : luma_create()
         super.init(frame: frame)
         isMultipleTouchEnabled = true
         isOpaque = false
@@ -144,6 +159,7 @@ public final class LumaView: UIView {
     }
 
     @objc private func suspendView() {
+        if fullscreen { fullscreen = false; onFullscreenChange?(false) }
         removePlayer()
         wake?.cancel()
         audio?.stop()
@@ -204,7 +220,7 @@ public final class LumaView: UIView {
             DispatchQueue.main.async { [weak self] in self?.chooseImage() }
         }
         syncAudio()
-        if player != nil || luma_video_top(handle) > 0 {
+        if player != nil || fullscreen || luma_video_top(handle) > 0 {
             DispatchQueue.main.async { [weak self] in self?.syncPlayer() }
         }
         let delay = luma_delay(handle)

@@ -6,6 +6,9 @@
 #define JNI(name) Java_dev_luma_demo_LumaView_##name
 
 JNIEXPORT jint JNICALL JNI(create)(JNIEnv *env, jclass cls) { return luma_create(); }
+JNIEXPORT jint JNICALL JNI(createVideo)(JNIEnv *env, jclass cls) { return luma_create_video(); }
+JNIEXPORT jfloat JNICALL JNI(videoVolume)(JNIEnv *env, jclass cls, jint v) { return luma_video_volume(v); }
+JNIEXPORT jboolean JNICALL JNI(videoFullscreen)(JNIEnv *env, jclass cls, jint v) { return luma_video_fullscreen(v); }
 JNIEXPORT void JNICALL JNI(destroy)(JNIEnv *env, jclass cls, jint v) { luma_destroy(v); }
 JNIEXPORT void JNICALL JNI(suspend)(JNIEnv *env, jclass cls, jint v) { luma_suspend(v); }
 JNIEXPORT jfloat JNICALL JNI(videoLeft)(JNIEnv *env, jclass cls, jint v) { return luma_video_left(v); }

@@ -8,6 +8,7 @@ extern "C" {
 #endif
 // Use the creating UI thread except for luma_render_into. Zero means creation failed.
 uint32_t luma_create(void);
+uint32_t luma_create_video(void);
 void luma_destroy(uint32_t view);
 void luma_suspend(uint32_t view);
 // The demo player outputs mono 32000 Hz PCM. Only audio_read and audio_failed
@@ -22,7 +23,9 @@ size_t luma_take_video(uint32_t view, char* dst, size_t capacity);
 // Same buffer and length contract as luma_take_video. Zero ends the list.
 size_t luma_take_video_backup(uint32_t view, char* dst, size_t capacity);
 // Position native playback within the video canvas (logical pixels).
-// A top margin of zero removes the native video layer.
+// A zero top margin removes the layer unless fullscreen is active.
+float luma_video_volume(uint32_t view);
+int32_t luma_video_fullscreen(uint32_t view);
 float luma_video_left(uint32_t view);
 float luma_video_top(uint32_t view);
 float luma_video_bottom(uint32_t view);

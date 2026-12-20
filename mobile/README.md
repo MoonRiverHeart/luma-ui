@@ -1,6 +1,8 @@
 # 在移动端使用 Luma UI
 
-在任一页面点顶部 **Paper / Classic** 切换风格。右边的深色开关独立控制配色。自定义宿主可在构造 `MobileSurface` 前调用 `Context::with_style`，或在运行中调用 `MobileSurface::set_style` 并请求下一帧。[自定义风格示例](../README.md#切换风格)
+移动端发行包分为 **Luma UI**（`luma-ui-*`，`dev.luma.demo`）和 **Luma Video**（`luma-video-*`，`dev.luma.video`）。两者可同时安装。视频应用使用独立存储，首次使用个人列表需重新扫码。
+
+在控件示例点顶部 **Paper / Classic** 切换风格。右边的深色开关独立控制配色。自定义宿主可在构造 `MobileSurface` 前调用 `Context::with_style`，或在运行中调用 `MobileSurface::set_style` 并请求下一帧。[自定义风格示例](../README.md#切换风格)
 
 Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的普通 Rust 字段和控件，再运行对应平台的构建脚本。原生视图只负责传递触摸、提供可用区域、显示像素和安排重绘。构建脚本从仓库根目录执行，使用稳定版 Rust、Bash 和 Cargo 默认的 `target` 目录。
 
@@ -8,13 +10,12 @@ Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的
 
 点顶部 **高动效** 开启触摸反馈和弹簧动画。超窄屏可在「全部」页左上角切换。切页时只有内容区滑动，连续点导航可以直接切换目标。自定义宿主可调用 `MobileSurface::set_motion_mode(MotionMode::Reduced)` 关闭动效。
 
-导航栏在竖屏时固定于底部，宽横屏时固定于左侧。用「风景」「RGBA」「视频」「音乐」「星表」直接切换，点 **全部** 进入示例目录。在其他页面再次点 **全部** 就能返回示例目录。切换页面和旋转设备时保留当前应用内的编辑状态。进入后台会暂停音乐，释放大图和星表数据。
+导航栏在竖屏时固定于底部，宽横屏时固定于左侧。用「风景」「RGBA」「音乐」「星表」直接切换，点 **全部** 进入示例目录。在其他页面再次点 **全部** 就能返回示例目录。切换页面和旋转设备时保留当前应用内的编辑状态。进入后台会暂停音乐，释放大图和星表数据。
 
 | 示例 | 手机操作 |
 | --- | --- |
 | 风景 | 切换晨曦、黄昏、月夜，调整太阳高度和星光，随机生成风景 |
 | RGBA | 调色、切换适配模式、在视口标点、从系统相册选择图片取色 |
-| 视频 | 圆形视频画布、扫码登录、关注动态和近期点赞，点圆形封面在当前页面播放 |
 | 音乐 | 播放、暂停、切歌、拖进度、收藏和选曲。离开页面时暂停。内置[六首公版曲谱](../player/assets/SOURCES.md)，本地文件导入仅桌面提供 |
 | 星表 | 浏览与桌面 Atlas 相同的一百万条模拟记录，点星图选择最近的天体，滑动列表、定位、标记、切换网格 |
 | 工作台 | 在场景中点选星球，调整半径、倾角、材质、光环和线框 |
@@ -27,14 +28,14 @@ Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的
 
 ### 视频与手势
 
-单指拖动，双指在目标附近捏合，点 **总览** 进入分区。视频按来源交错排布，蓝色为推荐，橙色为热门，玫红为喜欢，青绿色为关注。上下控件固定，移动中的圆圈会避开它们。点来源筛选，再点取消。长按空白处临时查看文字。点 **设置** 调整光影、阴影和四个拖动方向的来源偏好。点选封面后，播放器从触点向外以正圆展开，铺满视频画布。系统状态栏、顶部工具栏和底部或侧边导航保持可见。点 **返回** 收回到原触点。Android 和鸿蒙也可以使用系统返回。详见[视频画布](../README.md#视频画布)。
+打开 Luma Video，单指拖动，双指在目标附近捏合，点 **总览** 进入分区。视频按来源交错排布，蓝色为推荐，橙色为热门，玫红为喜欢，青绿色为关注。上下控件固定，移动中的圆圈会避开它们。点来源筛选，再点取消。长按空白处临时查看文字。点 **设置** 调整光影、阴影和四个拖动方向的来源偏好。点选封面后，播放器从触点向外以正圆展开，铺满视频画布。默认保留系统状态栏。点扬声器调节音量，右下角切换全屏，返回时优先退出全屏。按住封面查看最新和最热评论，设置中可选环绕或发射。视频按 BV 号跨来源去重，数量不足时自动补量。点 **返回** 收回到原触点。Android 和鸿蒙也可以使用系统返回。详见[视频画布](../README.md#视频画布)。
 
 扫码期间可以切换到哔哩哔哩确认，回到应用后继续登录。下次启动进入视频页时自动恢复有效会话。Android 使用 Android Keystore 管理密钥，以 AES-GCM 加密会话并将密文放在应用的免备份目录。iOS 使用钥匙串，鸿蒙使用资产存储服务。点 **账号 → 退出登录** 删除本机登录记录和个人列表。
 
-Android 使用 VideoView / MediaPlayer，iOS 使用 AVPlayerLayer，鸿蒙使用 ArkUI Video。原生视频层在 Rust 绘制的透明区域下方。Rust 统一处理返回按钮、进度、播放状态和弹幕。Android 和鸿蒙需要网络权限。
+Android 使用 VideoView / MediaPlayer，iOS 使用 AVPlayerLayer，鸿蒙使用 AVPlayer 和 XComponent。原生视频层在 Rust 绘制的透明区域下方。Rust 统一处理返回按钮、进度、播放状态和弹幕。Android 和鸿蒙需要网络权限。
 
-1. 每根手指的稳定 ID、物理屏幕坐标和阶段传给 `luma_touch`。绘制完成后调用 `luma_take_video`，用至少 4096 字节的缓冲接收一次性 HTTPS 媒体地址。
-2. `luma_video_left`、`luma_video_top` 和 `luma_video_bottom` 分别是播放器距窗口左、上、下边缘的距离（逻辑像素）。右边缘与窗口对齐。上边距为零时释放原生视频层。
+1. `luma_create_video` 创建视频画布，`luma_create` 创建控件示例。每根手指的稳定 ID、物理屏幕坐标和阶段传给 `luma_touch`。绘制完成后调用 `luma_take_video`，用至少 4096 字节的缓冲接收一次性 HTTPS 媒体地址。
+2. `luma_video_left`、`luma_video_top` 和 `luma_video_bottom` 分别是播放器距窗口左、上、下边缘的距离（逻辑像素）。右边缘与窗口对齐。全屏时上边距为零。通过 `luma_video_fullscreen` 同步全屏状态，`luma_video_volume` 返回播放器音量（0 到 1）。
 3. 调用 `luma_video_status` 回报以秒计的播放位置、时长及状态。通过 `luma_video_command` 读取操作。返回非负值时定位到对应的毫秒位置，负值定义见 [C 接口](include/luma.h)。
 4. 系统返回时调用 `luma_close_video` 并重绘。挂起和关闭时停止播放并释放解码器。
 
@@ -110,6 +111,8 @@ rustup target add aarch64-linux-android x86_64-linux-android
 mobile/android/build.sh
 adb install -r target/android/luma-demo.apk
 adb shell am start -n dev.luma.demo/.MainActivity
+adb install -r target/android/luma-video.apk
+adb shell am start -n dev.luma.video/dev.luma.demo.MainActivity
 ```
 
 [Java View](android/src/dev/luma/demo/LumaView.java) 通过 JNI 调用 [NDK Bitmap API](https://developer.android.com/ndk/reference/group/bitmap)。APK 包含 arm64-v8a 和 x86_64，最低 API 24。首次构建会生成本机演示密钥 `target/android/demo.p12`，仅用于测试。不同机器或清理目标目录后生成的签名不同，覆盖安装时需使用原签名。正式分发请配置自己的签名。
@@ -122,6 +125,8 @@ adb shell am start -n dev.luma.demo/.MainActivity
 xcrun simctl install booted LumaDemo.app
 xcrun simctl launch booted dev.luma.demo
 ```
+
+模拟器安装视频包时，启动命令改用 `dev.luma.video`。在开发包的 Xcode 工程中构建视频版时，设置 `SWIFT_ACTIVE_COMPILATION_CONDITIONS = LUMA_VIDEO`、`ASSETCATALOG_COMPILER_APPICON_NAME = video`，并使用独立的应用标识。
 
 真机 IPA 没有开发者签名，无法直接安装。调试真机时解压开发包，打开 `Example/LumaDemo.xcodeproj`，选择自己的开发团队和应用标识，按照 [Apple 设备分发指南](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices) 配置签名。
 
@@ -169,4 +174,4 @@ export NODE_PATH="$PWD/target/hvigor/node_modules"
 mobile/harmony/assemble-openharmony.sh
 ```
 
-输出为 `target/harmony/luma-demo-unsigned.hap`。此包使用 OpenHarmony SDK，未签名。华为设备调试请使用上面的 HarmonyOS 工程和对应签名。
+输出为 `target/harmony/luma-demo-unsigned.hap` 和 `target/harmony/luma-video-unsigned.hap`。此包使用 OpenHarmony SDK，未签名。华为设备调试请使用上面的 HarmonyOS 工程和对应签名。

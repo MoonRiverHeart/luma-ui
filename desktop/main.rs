@@ -10,10 +10,8 @@ mod atlas;
 mod counter;
 #[path = "../demo/main.rs"]
 mod gallery;
-mod mpv;
 #[path = "../demo/navigation.rs"]
 mod navigation;
-mod playback;
 #[path = "../player/main.rs"]
 mod player;
 #[path = "../demo/rgba/main.rs"]
@@ -23,12 +21,12 @@ mod shared;
 #[path = "../examples/workbench.rs"]
 mod workbench;
 
-use luma_ui::{Context, FrameTiming, Rect, Text, Ui, Window, WindowApp, mix};
+use luma_ui::{Context, FrameTiming, Pixmap, Rect, Text, Ui, Window, WindowApp, mix};
 use navigation::{DEMOS, Page};
 use std::{env, error::Error, ops::ControlFlow, path::PathBuf, time::Instant};
 
 const SIZE: [u32; 2] = [1280, 876];
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 9] = [
     "gallery",
     "rgba",
     "player",
@@ -38,7 +36,6 @@ const NAMES: [&str; 10] = [
     "counter",
     "agent",
     "motion",
-    "video",
 ];
 
 struct Suite {
@@ -54,8 +51,6 @@ struct Suite {
     agent: Option<Result<agent::App, String>>,
     root: PathBuf,
     probe: shared::Probe,
-    video: luma_video::VideoMap,
-    playback: playback::Inline,
 }
 
 impl Suite {
@@ -73,8 +68,6 @@ impl Suite {
             agent: None,
             root,
             probe: shared::Probe::default(),
-            video: Default::default(),
-            playback: Default::default(),
         }
     }
     fn atlas(&mut self) -> &mut atlas::Atlas {
@@ -122,10 +115,6 @@ impl Suite {
                     }
                 }
             }
-            Page::Video => {
-                ui.dark_mode(self.gallery.dark);
-                self.video.show_canvas(ui, r);
-            }
             Page::Motion => {
                 ui.dark_mode(self.gallery.dark);
                 let w = r.w.min(720.);
@@ -146,12 +135,6 @@ impl Suite {
 }
 
 impl WindowApp for Suite {
-    fn overlay(&mut self, ui: &mut Ui) {
-        if self.page == Page::Video {
-            self.video.show_player(ui, self.video.video_ready());
-            self.playback.draw(ui, &mut self.video);
-        }
-    }
     fn incremental(&self) -> bool {
         self.page == Page::Atlas
     }
@@ -164,10 +147,6 @@ impl WindowApp for Suite {
             {
                 app.pause();
             }
-            if self.page == Page::Video {
-                self.video.suspend();
-                self.playback = Default::default();
-            }
             if self.page == Page::Motion {
                 self.probe = shared::Probe::default();
             }
@@ -175,9 +154,7 @@ impl WindowApp for Suite {
             ctx.reset_page();
             ctx.set_frame_interval(None);
         }
-        if self.page == Page::Video {
-            ctx.set_frame_interval(Some(std::time::Duration::from_millis(5)));
-        } else if self.page == Page::Atlas {
+        if self.page == Page::Atlas {
             (&mut *self.atlas()).before_frame(ctx);
         }
     }
@@ -209,8 +186,7 @@ impl WindowApp for Suite {
         {
             self.next = Some(Page::All);
         }
-        let video = self.page == Page::Video;
-        let width = (bar.w - if video { 374. } else { 278. }).min(870.);
+        let width = (bar.w - 278.).min(870.);
         let pitch = width / DEMOS.len() as f32;
         let tab = |i| Rect::new(137. + pitch * i as f32, bar.cy() - 18., pitch - 3., 36.);
         let expressive = ui.motion_mode() == luma_ui::MotionMode::Expressive;
@@ -257,29 +233,11 @@ impl WindowApp for Suite {
                 self.next = Some(page);
             }
         }
-        if video {
-            ui.at(
-                Rect::new(bar.right() - 178., bar.cy() - 14., 90., 28.),
-                |ui| {
-                    ui.switch("深色", &mut self.gallery.dark);
-                },
-            );
-        }
         shared::motion_button(ui, Rect::new(bar.right() - 82., bar.cy() - 17., 76., 34.));
     }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    // glibc otherwise raises its mmap threshold after freeing a large
-    // framebuffer. Subsequent video buffers can stay in per-thread heaps
-    // for the lifetime of the app. Respect explicit allocator tunings.
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    if env::var_os("MALLOC_MMAP_THRESHOLD_").is_none() && env::var_os("GLIBC_TUNABLES").is_none() {
-        // SAFETY: process-wide glibc setting, before starting any workers.
-        unsafe {
-            libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024);
-        }
-    }
     let mut args = env::args_os().skip(1);
     if env::args_os()
         .skip(1)
@@ -335,11 +293,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .fit_layout([1080, 764])
         .min_size([720, 480])
         .frameless()
+        .with_icon(&Pixmap::decode_png(include_bytes!("../icons/demo.png"))?)
         .with_style_switch();
     if headless || snapshot.is_some() {
-        if suite.page == Page::Video {
-            suite.video.load_preview(std::time::Duration::from_secs(12));
-        }
         let start = Instant::now();
         let image = window.render_app_once(&mut suite)?;
         if let Some(path) = snapshot {
@@ -360,7 +316,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use luma_ui::{Event, Pixmap};
+    use luma_ui::Event;
 
     #[test]
     fn toolbar_switches_in_place_and_keeps_each_page_state() {
@@ -392,7 +348,7 @@ mod tests {
         tick(&mut suite, Some(50.));
         tick(&mut suite, None);
         assert_eq!(suite.page, Page::All);
-        tick(&mut suite, Some(704.));
+        tick(&mut suite, Some(137. + 6.5 * 870. / DEMOS.len() as f32));
         tick(&mut suite, None);
         assert_eq!(suite.page, Page::Counter);
         assert_eq!(suite.count, 42);
