@@ -1,6 +1,6 @@
 # Luma UI
 
-控件示例包打开 `demo_app`，视频应用包打开 `video_app`。Windows 文件名带 `.exe`，macOS 分别打开 Luma UI.app 和 Luma Video.app。九个控件示例共用一个窗口。点左上角的四点图标查看全部示例，也可以直接用顶部导航切换。拖动导航空白处移动窗口，双击可最大化或还原。拖动边缘或四角调整大小。右上角依次为最小化、最大化或还原、关闭。
+控件示例包打开 `demo_app`，视频应用包打开 `video_app`，动效图鉴包打开 `moments_app`。Windows 文件名带 `.exe`，macOS 分别打开 Luma UI.app、Luma Video.app 和 Luma Moments.app。九个控件示例共用一个窗口。点左上角的四点图标查看全部示例，也可以直接用顶部导航切换。拖动导航空白处移动窗口，双击可最大化或还原。拖动边缘或四角调整大小。右上角依次为最小化、最大化或还原、关闭。
 
 导航栏右侧的 **高动效** 控制悬停、点击反馈和弹簧动画。切页时导航栏固定，内容按前进或返回方向滑动。可在「风景」页的卡片标题中按住左键拖选文字，用 Ctrl / Cmd + C 复制。
 
@@ -19,8 +19,11 @@
 | Luma Agent | `demo_app --demo agent` |
 | B 站视频画布 | `video_app` |
 | 动效检测 | `demo_app --demo motion` |
+| [动效图鉴](https://github.com/MoonRiverHeart/luma-ui/blob/main/docs/moments.md) | `moments_app` |
 
-Linux 终端中运行 `./demo_app` 或 `./video_app`。控件示例指定 `--headless` 会离屏绘制一次后退出，`--snapshot preview.png` 可保存画面。Luma Agent 默认在当前目录使用本地工具，切换到外部执行器前请查看[数据范围与设置](https://github.com/MoonRiverHeart/luma-ui/blob/main/harness/README.md)。
+Luma Moments 启动后直接展示动效图鉴。点击分类切换，点箭头或加载动效名称放大，按 Esc 返回。顶部可切换高动效、风格与深浅色。可用 `moments_app --dark --snapshot preview.png` 保存深色预览。
+
+Linux 终端中运行 `./demo_app`、`./video_app` 或 `./moments_app`。控件示例指定 `--headless` 会离屏绘制一次后退出，`--snapshot preview.png` 可保存画面。Luma Agent 默认在当前目录使用本地工具，切换到外部执行器前请查看[数据范围与设置](https://github.com/MoonRiverHeart/luma-ui/blob/main/harness/README.md)。
 
 ## 视频画布
 

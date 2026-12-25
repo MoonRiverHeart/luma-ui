@@ -12,7 +12,7 @@ mkdir -p "$out"
 project="$PWD"
 scratch=$(mktemp -d)
 trap 'rm -r "$scratch"' EXIT
-for app in demo video; do
+for app in demo video moments; do
 cd "$project"
 work="$scratch/$app"
 mkdir -p "$work/entry/oh_modules"
@@ -20,8 +20,8 @@ cp -R AppScope hvigor hvigorfile.ts oh-package.json5 "$work/"
 cp -R entry/{src,libs,hvigorfile.ts,oh-package.json5,build-profile.json5} "$work/entry/"
 sed -e 's/"HarmonyOS"/"OpenHarmony"/g' -e 's/"5.0.3(15)"/15/g' build-profile.json5 >"$work/build-profile.json5"
 sed 's/"phone"/"default"/' entry/src/main/module.json5 >"$work/entry/src/main/module.json5"
-if [[ "$app" == video ]]; then
-    python3 video-project.py "$work"
+if [[ "$app" != demo ]]; then
+    python3 select-app.py "$work" "$app"
 fi
 cd "$work"
 ln -s ../src/main/cpp/types/libluma entry/oh_modules/libluma.so

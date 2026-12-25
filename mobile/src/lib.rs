@@ -4,6 +4,8 @@ mod app;
 mod demos;
 #[path = "../../demo/landscape.rs"]
 mod landscape;
+#[path = "../../demo/moments.rs"]
+mod moments;
 mod music;
 mod nav;
 #[path = "../../demo/navigation.rs"]
@@ -21,7 +23,7 @@ mod stages;
 #[path = "../../examples/atlas/stars.rs"]
 mod stars;
 
-use app::App;
+use app::{App, Edition};
 use luma_ui::{Context, MobileSurface, TouchPhase};
 use std::{
     collections::HashMap,
@@ -55,15 +57,20 @@ fn with_view<T>(id: u32, f: impl FnOnce(&mut View) -> T) -> Option<T> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn luma_create() -> u32 {
-    create(false)
+    create(Edition::Demo)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn luma_create_video() -> u32 {
-    create(true)
+    create(Edition::Video)
 }
 
-fn create(video_only: bool) -> u32 {
+#[unsafe(no_mangle)]
+pub extern "C" fn luma_create_moments() -> u32 {
+    create(Edition::Moments(Box::default()))
+}
+
+fn create(edition: Edition) -> u32 {
     let Some(ctx) = Context::with_font(include_bytes!("../assets/LumaSubset.ttf").to_vec()) else {
         return 0;
     };
@@ -75,7 +82,7 @@ fn create(video_only: bool) -> u32 {
     };
     registry.next = id;
     let mut app = App::default();
-    app.video_only = video_only;
+    app.edition = edition;
     registry.audio.insert(id, app.demos.music.output.clone());
     registry.views.insert(
         id,
@@ -209,6 +216,24 @@ pub extern "C" fn luma_close_video(id: u32) -> i32 {
         i32::from(active)
     })
     .unwrap_or(0)
+}
+
+/// # Safety
+/// A non-null destination must be writable for capacity bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn luma_take_copy(id: u32, dst: *mut u8, capacity: usize) -> usize {
+    if dst.is_null() || capacity < 4096 {
+        return 0;
+    }
+    let Some(text) = with_view(id, |v| v.surface.take_copied_text()).flatten() else {
+        return 0;
+    };
+    if text.len() > capacity {
+        return 0;
+    }
+    // SAFETY: the entire UTF-8 string fits the caller's buffer.
+    unsafe { ptr::copy_nonoverlapping(text.as_ptr(), dst, text.len()) };
+    text.len()
 }
 
 /// # Safety
@@ -383,6 +408,33 @@ mod tests {
         assert!(with_view(id, |_| ()).is_none());
         resume.send(()).unwrap();
         assert_eq!(worker.join().unwrap(), Some(true));
+    }
+
+    #[test]
+    fn moments_starts_in_catalog_and_drains_copy_only_once() {
+        let id = luma_create_moments();
+        assert_ne!(id, 0);
+        let frame = || assert!(!luma_render(id, 400, 800, 1.).is_null());
+        let tap = |x, y| {
+            luma_touch(id, 0, 1, x, y);
+            luma_touch(id, 2, 1, x, y);
+            frame();
+            frame();
+        };
+        frame();
+        tap(200., 69.); // Feedback tab
+        tap(200., 248.); // CopyButton
+        let mut buffer = [0_u8; 4096];
+        // SAFETY: buffer is exclusively borrowed and capacity is its length.
+        unsafe {
+            assert_eq!(luma_take_copy(id, buffer.as_mut_ptr(), 1), 0);
+            let n = luma_take_copy(id, buffer.as_mut_ptr(), buffer.len());
+            assert_eq!(&buffer[..n], b"https://github.com/MoonRiverHeart/luma-ui");
+            assert_eq!(luma_take_copy(id, buffer.as_mut_ptr(), buffer.len()), 0);
+        }
+        assert_eq!(luma_playing(id), 0);
+        assert_eq!(luma_video_top(id), 0.);
+        luma_destroy(id);
     }
 
     #[test]

@@ -6,12 +6,15 @@ out="$PWD/target/ios"
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
-for variant in demo video; do
+for variant in demo video moments; do
     title="Luma UI"
     condition=LUMA_DEMO
     if [[ "$variant" == video ]]; then
         title="Luma Video"
         condition=LUMA_VIDEO
+    elif [[ "$variant" == moments ]]; then
+        title="Luma Moments"
+        condition=LUMA_MOMENTS
     fi
     for sdk in iphonesimulator iphoneos; do
         if [[ "$sdk" == iphonesimulator ]]; then

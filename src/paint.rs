@@ -603,13 +603,28 @@ impl Painter<'_> {
     /// Draw a line with a horizontal offset in logical pixels. The clip
     /// stays fixed as the text scrolls through it.
     pub fn text_at(&mut self, clip: Rect, text: &str, style: Text, offset: f32) {
+        self.text_clipped(
+            Rect {
+                x: clip.x + offset,
+                ..clip
+            },
+            clip,
+            text,
+            style,
+        );
+    }
+
+    /// Lay out a line in `rect` and reveal only the portion inside `clip`.
+    /// Moving the line never changes its alignment or the clipping edge.
+    pub fn text_clipped(&mut self, rect: Rect, clip: Rect, text: &str, style: Text) {
         let clip = self.positioned(clip);
+        let rect = self.positioned(rect);
         if text.is_empty() || clip.w <= 0. || clip.h <= 0. {
             return;
         }
         let s = self.scale;
         let options = LayoutOptions {
-            bounds: Rect::new((clip.x + offset) * s, clip.y * s, clip.w * s, clip.h * s),
+            bounds: Rect::new(rect.x * s, rect.y * s, rect.w * s, rect.h * s),
             horizontal: style.align,
             vertical: Align::Center,
             ..Default::default()

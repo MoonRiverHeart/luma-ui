@@ -41,8 +41,8 @@ out = Path("target/artifacts")
 out.mkdir(parents=True, exist_ok=True)
 name = f"luma-ui-{version}"
 desktops = ["linux-x86_64", "windows-x86_64", "macos-arm64"]
-apps = {"demo": name, "video": f"luma-video-{version}"}
-titles = {"demo": "Luma UI", "video": "Luma Video"}
+apps = {"demo": name, "video": f"luma-video-{version}", "moments": f"luma-moments-{version}"}
+titles = {"demo": "Luma UI", "video": "Luma Video", "moments": "Luma Moments"}
 abis = ["arm64-v8a", "x86_64"]
 
 
@@ -87,7 +87,7 @@ def assemble():
                 with tempfile.TemporaryDirectory() as tmp:
                     archive.extractall(tmp)
                     ext = ".exe" if "windows" in path.name else ""
-                    kind = "video" if path.name.startswith("luma-video-") else "demo"
+                    kind = next(k for k, prefix in apps.items() if path.name.startswith(prefix + "-"))
                     root = Path(tmp) / apps[kind]
                     program = f"{kind}_app{ext}"
                     if "macos" in path.name:
@@ -134,13 +134,15 @@ if platform in desktops:
     for kind, root in apps.items():
         with ZipFile(out / f"{root}-{platform}.zip", "w", ZIP_DEFLATED) as archive:
             program = f"{kind}_app{ext}"
-            executable = Path("target/release") / (("luma" if kind == "demo" else "video_app") + ext)
+            executable = Path("target/release") / ("luma" + ext if kind == "demo" else program)
             if platform == "macos-arm64":
                 mac_app(archive, kind, root, executable, program)
             else:
                 archive.write(executable, f"{root}/{program}")
             archive.write(f"icons/{kind}.png", f"{root}/icon.png")
             archive.write("docs/desktop.md", f"{root}/README.md")
+            if kind == "moments":
+                archive.write("src/moments/LICENSE.ui-moments", f"{root}/credits/LICENSE.ui-moments")
             if kind == "demo":
                 archive.write("player/assets/cover-prompt.txt", f"{root}/credits/cover-prompt.txt")
                 credits = Path("player/assets/SOURCES.md").read_text(encoding="utf-8")
@@ -180,14 +182,17 @@ elif platform == "harmonyos":
     files.append(root / "entry/src/main/resources/rawfile/OFL.txt")
     files.extend(root / "entry/libs" / abi / "libluma.so" for abi in abis)
     pack(platform, root, files)
-    with tempfile.TemporaryDirectory() as tmp:
-        video = Path(tmp)
-        for path in files:
-            dest = video / path.relative_to(root)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, dest)
-        subprocess.run([sys.executable, root / "video-project.py", video], check=True)
-        pack(platform, video, (video / p.relative_to(root) for p in files), apps["video"])
+    for kind, pkg in apps.items():
+        if kind == "demo":
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            variant = Path(tmp)
+            for path in files:
+                dest = variant / path.relative_to(root)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+            subprocess.run([sys.executable, root / "select-app.py", variant, kind], check=True)
+            pack(platform, variant, (variant / p.relative_to(root) for p in files), pkg)
     for kind, pkg in apps.items():
         shutil.copyfile(f"target/harmony/luma-{kind}-unsigned.hap", out / f"{pkg}-openharmony-unsigned.hap")
 elif platform == "assemble":

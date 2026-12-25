@@ -1,6 +1,9 @@
 package dev.luma.demo;
 
 import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import java.nio.charset.StandardCharsets;
 import android.widget.FrameLayout;
 import android.widget.VideoView;
 import android.net.Uri;
@@ -25,6 +28,7 @@ public final class LumaView extends View {
     static { System.loadLibrary("luma"); }
     private static native int create();
     private static native int createVideo();
+    private static native int createMoments();
     private static native float videoVolume(int view);
     private static native boolean videoFullscreen(int view);
     private MediaPlayer media;
@@ -33,6 +37,7 @@ public final class LumaView extends View {
     private static native void destroy(int view);
     private static native void suspend(int view);
     private static native String takeVideo(int view);
+    private static native byte[] takeCopy(int view);
     private static native float videoLeft(int view);
     private static native float videoTop(int view);
     private static native boolean closeVideo(int view);
@@ -239,7 +244,11 @@ public final class LumaView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        handle = getContext().getPackageName().equals("dev.luma.video") ? createVideo() : create();
+        switch (getContext().getPackageName()) {
+            case "dev.luma.video": handle = createVideo(); break;
+            case "dev.luma.moments": handle = createMoments(); break;
+            default: handle = create();
+        }
         requestApplyInsets();
     }
 
@@ -304,6 +313,11 @@ public final class LumaView extends View {
             }
         }
         canvas.drawBitmap(pixels, 0, 0, null);
+        byte[] copy = takeCopy(handle);
+        if (copy != null) {
+            ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Luma", new String(copy, StandardCharsets.UTF_8)));
+        }
         syncAudio();
         suspended = false;
         if (player != null || fullscreen || videoTop(handle) > 0) post(this::syncPlayer);

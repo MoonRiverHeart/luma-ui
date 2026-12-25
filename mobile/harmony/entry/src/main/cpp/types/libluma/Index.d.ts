@@ -16,6 +16,8 @@ export const videoStatus: (id: number, state: number, seconds: number, duration:
 export const videoCommand: (id: number) => number;
 export const closeVideo: (id: number) => number;
 export const takeVideo: (id: number) => string;
+export const takeCopy: (id: number) => string;
 export const createVideo: () => number;
+export const createMoments: () => number;
 export const videoFullscreen: (id: number) => number;
 export const videoVolume: (id: number) => number;

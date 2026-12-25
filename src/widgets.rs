@@ -750,11 +750,11 @@ fn caret_boundary(value: &str, byte: usize) -> usize {
 }
 
 impl Editor {
-    fn normalize(&mut self, value: &str) {
+    pub(crate) fn normalize(&mut self, value: &str) {
         self.caret = caret_boundary(value, self.caret);
         self.anchor = self.anchor.map(|i| caret_boundary(value, i));
     }
-    fn point(&mut self, pos: usize, extend: bool) {
+    pub(crate) fn point(&mut self, pos: usize, extend: bool) {
         if extend {
             self.anchor.get_or_insert(self.caret);
         } else {
@@ -763,11 +763,11 @@ impl Editor {
         self.caret = pos;
         self.preedit.clear();
     }
-    fn selection(&self) -> std::ops::Range<usize> {
+    pub(crate) fn selection(&self) -> std::ops::Range<usize> {
         let a = self.anchor.unwrap_or(self.caret);
         a.min(self.caret)..a.max(self.caret)
     }
-    fn apply(
+    pub(crate) fn apply(
         &mut self,
         value: &mut String,
         event: &Event,

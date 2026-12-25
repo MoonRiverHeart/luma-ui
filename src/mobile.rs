@@ -77,6 +77,11 @@ impl MobileSurface {
         self.context.event(event)
     }
 
+    /// Drain an explicit user copy request after rendering.
+    pub fn take_copied_text(&mut self) -> Option<String> {
+        self.context.take_copied_text()
+    }
+
     /// Cancel active touches and release the pixel buffer while backgrounded.
     pub fn suspend(&mut self) {
         // Discard clicks queued for the old layout, retaining cached fonts.

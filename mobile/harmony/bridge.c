@@ -110,6 +110,10 @@ static napi_value delay(napi_env env, napi_callback_info info) {
     return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_delay(view) : -1);
 }
 
+static napi_value create_moments(napi_env env, napi_callback_info info) {
+    return number(env, luma_create_moments());
+}
+
 static napi_value create_video(napi_env env, napi_callback_info info) {
     return number(env, luma_create_video());
 }
@@ -162,6 +166,14 @@ static napi_value video_command(napi_env env, napi_callback_info info) {
 static napi_value close_video(napi_env env, napi_callback_info info) {
     uint32_t view;
     return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_close_video(view) : 0);
+}
+
+static napi_value take_copy(napi_env env, napi_callback_info info) {
+    uint8_t data[4096];
+    uint32_t view;
+    napi_value value;
+    size_t len = arguments(env, info, 1, 1, &view, NULL) ? luma_take_copy(view, data, sizeof(data)) : 0;
+    return napi_create_string_utf8(env, (const char *)data, len, &value) == napi_ok ? value : NULL;
 }
 
 static napi_value take_video(napi_env env, napi_callback_info info) {
@@ -267,6 +279,7 @@ static napi_value init(napi_env env, napi_value exports) {
         {"destroy", 0, destroy, 0, 0, 0, napi_default, 0},
         {"suspend", 0, suspend_view, 0, 0, 0, napi_default, 0},
         {"safeInsets", 0, safe_insets, 0, 0, 0, napi_default, 0},
+        {"createMoments", 0, create_moments, 0, 0, 0, napi_default, 0},
         {"createVideo", 0, create_video, 0, 0, 0, napi_default, 0},
         {"videoFullscreen", 0, video_fullscreen, 0, 0, 0, napi_default, 0},
         {"videoVolume", 0, video_volume, 0, 0, 0, napi_default, 0},
@@ -277,6 +290,7 @@ static napi_value init(napi_env env, napi_value exports) {
         {"videoCommand", 0, video_command, 0, 0, 0, napi_default, 0},
         {"closeVideo", 0, close_video, 0, 0, 0, napi_default, 0},
         {"takeVideo", 0, take_video, 0, 0, 0, napi_default, 0},
+        {"takeCopy", 0, take_copy, 0, 0, 0, napi_default, 0},
         {"takeImageRequest", 0, take_image_request, 0, 0, 0, napi_default, 0},
         {"loadImage", 0, load_image, 0, 0, 0, napi_default, 0},
         {"touch", 0, touch, 0, 0, 0, napi_default, 0},

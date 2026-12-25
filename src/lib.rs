@@ -17,6 +17,7 @@ mod input;
 pub mod inspector;
 mod list;
 mod mobile;
+pub mod moments;
 mod motion;
 mod navigation;
 mod paint;

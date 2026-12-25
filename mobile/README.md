@@ -1,12 +1,16 @@
 # 在移动端使用 Luma UI
 
-移动端发行包分为 **Luma UI**（`luma-ui-*`，`dev.luma.demo`）和 **Luma Video**（`luma-video-*`，`dev.luma.video`）。两者可同时安装。视频应用使用独立存储，首次使用个人列表需重新扫码。
+移动端发行包分为 **Luma UI**（`luma-ui-*`，`dev.luma.demo`）、**Luma Video**（`luma-video-*`，`dev.luma.video`）和 **Luma Moments**（`luma-moments-*`，`dev.luma.moments`）。三个应用可同时安装。视频应用使用独立存储，首次使用个人列表需重新扫码。
 
 在控件示例点顶部 **Paper / Classic** 切换风格。右边的深色开关独立控制配色。自定义宿主可在构造 `MobileSurface` 前调用 `Context::with_style`，或在运行中调用 `MobileSurface::set_style` 并请求下一帧。[自定义风格示例](../README.md#切换风格)
 
 Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的普通 Rust 字段和控件，再运行对应平台的构建脚本。原生视图只负责传递触摸、提供可用区域、显示像素和安排重绘。构建脚本从仓库根目录执行，使用稳定版 Rust、Bash 和 Cargo 默认的 `target` 目录。
 
-## 导航和示例
+## 独立动效图鉴
+
+启动 **Luma Moments** 直接进入[动效图鉴](../docs/moments.md)。顶部切换分类，底部翻页。点卡片右上角或加载动效名称展开单项。验证码、标签和强度示例带触屏键盘。自定义宿主可以调用 `luma_create_moments()` 创建实例。
+
+## 控件应用导航和示例
 
 点顶部 **高动效** 开启触摸反馈和弹簧动画。超窄屏可在「全部」页左上角切换。切页时只有内容区滑动，连续点导航可以直接切换目标。自定义宿主可调用 `MobileSurface::set_motion_mode(MotionMode::Reduced)` 关闭动效。
 
@@ -113,6 +117,8 @@ adb install -r target/android/luma-demo.apk
 adb shell am start -n dev.luma.demo/.MainActivity
 adb install -r target/android/luma-video.apk
 adb shell am start -n dev.luma.video/dev.luma.demo.MainActivity
+adb install -r target/android/luma-moments.apk
+adb shell am start -n dev.luma.moments/dev.luma.demo.MainActivity
 ```
 
 [Java View](android/src/dev/luma/demo/LumaView.java) 通过 JNI 调用 [NDK Bitmap API](https://developer.android.com/ndk/reference/group/bitmap)。APK 包含 arm64-v8a 和 x86_64，最低 API 24。首次构建会生成本机演示密钥 `target/android/demo.p12`，仅用于测试。不同机器或清理目标目录后生成的签名不同，覆盖安装时需使用原签名。正式分发请配置自己的签名。
@@ -126,7 +132,7 @@ xcrun simctl install booted LumaDemo.app
 xcrun simctl launch booted dev.luma.demo
 ```
 
-模拟器安装视频包时，启动命令改用 `dev.luma.video`。在开发包的 Xcode 工程中构建视频版时，设置 `SWIFT_ACTIVE_COMPILATION_CONDITIONS = LUMA_VIDEO`、`ASSETCATALOG_COMPILER_APPICON_NAME = video`，并使用独立的应用标识。
+模拟器安装动效包时，使用 `dev.luma.moments`。Xcode 工程设置 `SWIFT_ACTIVE_COMPILATION_CONDITIONS = LUMA_MOMENTS` 和 `ASSETCATALOG_COMPILER_APPICON_NAME = moments`，使用相同的应用标识。模拟器安装视频包时，启动命令改用 `dev.luma.video`。在开发包的 Xcode 工程中构建视频版时，设置 `SWIFT_ACTIVE_COMPILATION_CONDITIONS = LUMA_VIDEO`、`ASSETCATALOG_COMPILER_APPICON_NAME = video`，并使用独立的应用标识。
 
 真机 IPA 没有开发者签名，无法直接安装。调试真机时解压开发包，打开 `Example/LumaDemo.xcodeproj`，选择自己的开发团队和应用标识，按照 [Apple 设备分发指南](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices) 配置签名。
 
@@ -174,4 +180,4 @@ export NODE_PATH="$PWD/target/hvigor/node_modules"
 mobile/harmony/assemble-openharmony.sh
 ```
 
-输出为 `target/harmony/luma-demo-unsigned.hap` 和 `target/harmony/luma-video-unsigned.hap`。此包使用 OpenHarmony SDK，未签名。华为设备调试请使用上面的 HarmonyOS 工程和对应签名。
+输出为 `target/harmony/luma-demo-unsigned.hap`、`target/harmony/luma-video-unsigned.hap` 和 `target/harmony/luma-moments-unsigned.hap`。此包使用 OpenHarmony SDK，未签名。华为设备调试请使用上面的 HarmonyOS 工程和对应签名。

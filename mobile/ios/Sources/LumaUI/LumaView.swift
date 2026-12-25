@@ -16,6 +16,7 @@ public final class LumaView: UIView {
     private var movie: AVPlayerLayer?
     private var videoSource: VideoResourceLoader?
     private var playerURL = [CChar](repeating: 0, count: 4096)
+    private var clipboard = [UInt8](repeating: 0, count: 4096)
 
     private func reportVideo() {
         guard let player, let item = player.currentItem else { return }
@@ -134,8 +135,20 @@ public final class LumaView: UIView {
         self.init(frame: frame, videoOnly: false)
     }
 
-    public init(frame: CGRect, videoOnly: Bool) {
-        handle = videoOnly ? luma_create_video() : luma_create()
+    public enum Edition {
+        case demo, video, moments
+    }
+
+    public convenience init(frame: CGRect, videoOnly: Bool) {
+        self.init(frame: frame, edition: videoOnly ? .video : .demo)
+    }
+
+    public init(frame: CGRect, edition: Edition) {
+        switch edition {
+        case .demo: handle = luma_create()
+        case .video: handle = luma_create_video()
+        case .moments: handle = luma_create_moments()
+        }
         super.init(frame: frame)
         isMultipleTouchEnabled = true
         isOpaque = false
@@ -216,6 +229,10 @@ public final class LumaView: UIView {
                                   provider: provider, decode: nil, shouldInterpolate: false,
                                   intent: .defaultIntent) else { return }
         UIImage(cgImage: image, scale: scale, orientation: .up).draw(in: bounds, blendMode: .copy, alpha: 1)
+        let copied = luma_take_copy(handle, &clipboard, 4096)
+        if copied > 0 {
+            UIPasteboard.general.string = String(decoding: clipboard.prefix(copied), as: UTF8.self)
+        }
         if luma_take_image_request(handle) != 0 {
             DispatchQueue.main.async { [weak self] in self?.chooseImage() }
         }

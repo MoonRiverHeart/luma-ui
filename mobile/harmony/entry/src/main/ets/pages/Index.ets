@@ -1,4 +1,5 @@
 import { media } from '@kit.MediaKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -111,7 +112,7 @@ struct Index {
       });
       const headers: Record<string, string> = {
         'Referer': 'https://www.bilibili.com/',
-        'User-Agent': 'Mozilla/5.0 LumaUI/0.4.1'
+        'User-Agent': 'Mozilla/5.0 LumaUI/0.5.0'
       };
       await player.setMediaSource(media.createMediaSourceWithUrl(url, headers));
     } catch {
@@ -285,6 +286,11 @@ struct Index {
       this.pixels = target;
       this.displayedRevision = revision;
       this.styleBars(result === 1);
+      const copy = luma.takeCopy(id);
+      if (copy) {
+        const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, copy);
+        pasteboard.getSystemPasteboard().setData(data).catch(() => console.warn('Clipboard unavailable'));
+      }
       const url = luma.takeVideo(id);
       if (url || this.videoURL) {
         this.videoLeft = luma.videoLeft(id);

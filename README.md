@@ -6,18 +6,19 @@
 
 ![Luma UI 桌面应用](docs/luma.png)
 
-[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面入口](desktop/main.rs) · [百万星表压测](docs/atlas.md) · [视频画布](#视频画布) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
+[查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面入口](desktop/main.rs) · [百万星表压测](docs/atlas.md) · [视频画布](#视频画布) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [动效图鉴](docs/moments.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)
 
 **按 F6 切换 Paper / Classic** · [风格接口与自定义示例](#切换风格) · [下载最新版](https://github.com/MoonRiverHeart/luma-ui/releases/latest)
 
 ## 启动方式
 
-同一版本提供两个可独立安装的应用，桌面均为无系统标题栏窗口。Windows 的程序名带 `.exe`，macOS 可直接打开应用包。
+同一版本提供三个可独立安装的应用，桌面均为无系统标题栏窗口。Windows 的程序名带 `.exe`，macOS 可直接打开应用包。
 
 | 应用 | 发布包前缀 | 桌面入口 | 内容 |
 | --- | --- | --- | --- |
 | <img src="icons/demo.png" width="36" alt=""> Luma UI | `luma-ui-` | `demo_app` | 九个[控件示例](demo/navigation.rs)，点左上角图标查看目录 |
 | <img src="icons/video.png" width="36" alt=""> Luma Video | `luma-video-` | `video_app` | 视频画布、评论、原生播放和弹幕 |
+| <img src="icons/moments.png" width="36" alt=""> Luma Moments | `luma-moments-` | `moments_app` | [动效图鉴](docs/moments.md)，36 个交互控件和 18 个加载动效 |
 
 从源码运行控件示例时，Cargo 二进制名为 `luma`。
 
@@ -32,6 +33,12 @@ cargo run --locked --release -- --demo workbench --snapshot preview.png
 [桌面命令行入口](docs/desktop.md)列出所有页面。仅在明确指定 `--headless` 或 `--snapshot` 时单帧离屏渲染。Atlas 压测和 `motion_probe` 仍可独立运行。
 
 框架用户可以调用 `Window::new(...).frameless().run_app(app)`，在 `WindowApp::toolbar` 中放置导航和工具按钮。窗口按钮、拖动和缩放由框架处理。用 `ui.content_bounds()` 布局正文。桌面示例用 `fit_layout([1080, 764]).min_size([720, 480])` 在小屏幕上等比缩放布局和输入坐标。`Window::render_app_once` 可在离屏测试中复用工具栏。
+
+## 动效图鉴
+
+打开独立应用 **Luma Moments**，或运行 `cargo run --locked --release --bin moments_app`。试试拖动果冻方块、拉动弹弦、长按确认，或将 18 个加载动效调到相同速度并暂停对比。
+
+参考 [UI Moments](https://github.com/guanmo-ai/ui-moments) 的原创系列，用 Rust 实现了 36 个交互控件和 18 个加载动效。通过 [`luma_ui::moments`](src/moments/mod.rs) 单独使用，支持无默认特性构建。查看[动图和组件 API](docs/moments.md)或[桌面与手机共用的图鉴源码](demo/moments.rs)。
 
 ## 视频画布
 
@@ -458,13 +465,13 @@ fn card(ui: &mut Ui, id: u64, target: Rect) -> bool {
 
 ## GitHub Actions 构建与发布
 
-[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。每个平台分别打包控件示例和视频应用。
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。每个平台分别打包控件示例、视频应用和动效图鉴。
 
 1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
 2. **准备版本**。同步各 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。
 3. **发布**。从 `main` 手动运行并勾选 `publish`，全部检查通过后创建对应标签和正式版。也可以直接推送匹配版本的 `vX.Y.Z` 标签触发发布，两种方式任选其一。已有版本不会被覆盖。
 
-发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供模拟器应用、未签名 IPA 和开发包，OpenHarmony 提供未签名 HAP。下载同一版本的十八个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
+发布任务使用 GitHub 内置的短期令牌。其余任务只有仓库读取权限。Android 使用临时测试密钥，iOS 提供模拟器应用、未签名 IPA 和开发包，OpenHarmony 提供未签名 HAP。下载同一版本的26 个附件和校验文件后，执行 `sha256sum -c SHA256SUMS` 核对内容。
 
 ## 验证
 

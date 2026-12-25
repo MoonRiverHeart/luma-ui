@@ -7,8 +7,16 @@ use crate::{
 };
 use luma_ui::{Pixmap, Rect, Text, Ui};
 
+#[derive(Default)]
+pub enum Edition {
+    #[default]
+    Demo,
+    Video,
+    Moments(Box<crate::moments::Gallery>),
+}
+
 pub struct App {
-    pub video_only: bool,
+    pub edition: Edition,
     night: bool,
     stars: bool,
     palette: usize,
@@ -26,7 +34,7 @@ pub struct App {
 impl Default for App {
     fn default() -> Self {
         Self {
-            video_only: false,
+            edition: Edition::Demo,
             night: false,
             stars: true,
             palette: 1,
@@ -51,13 +59,28 @@ impl App {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
-        if self.video_only {
-            self.demos.video.show_app(ui, false);
-            self.demos.video.native_player(ui, None);
-            return;
+        let b = ui.content_bounds();
+        match &mut self.edition {
+            Edition::Video => {
+                self.demos.video.show_app(ui, false);
+                self.demos.video.native_player(ui, None);
+                return;
+            }
+            Edition::Moments(gallery) => {
+                ui.dark_mode(gallery.dark);
+                let bar = Rect::new(b.x + 12., b.y + 5., b.w - 24., 36.);
+                gallery.draw_toolbar(ui, bar);
+                let top = bar.bottom() + 9.;
+                gallery.show(
+                    ui,
+                    Rect::new(bar.x, top, bar.w, b.bottom() - top - 8.),
+                    true,
+                );
+                return;
+            }
+            Edition::Demo => {}
         }
         ui.dark_mode(self.night);
-        let b = ui.content_bounds();
         let t = ui.theme;
         if b.w < 276. || b.h < 235. {
             ui.paint

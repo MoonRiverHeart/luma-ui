@@ -2,7 +2,7 @@
   "app": {
     "bundleName": "dev.luma.demo",
     "vendor": "Luma UI",
-    "versionCode": 12, "versionName": "0.4.1",
+    "versionCode": 13, "versionName": "0.5.0",
     "icon": "$media:launcher", "label": "$string:app_name"
   }
 }

@@ -31,6 +31,12 @@ pub(crate) struct Tracker {
     frame: CanvasInput,
 }
 impl Tracker {
+    pub(crate) fn drag(&self) -> ([f32; 2], Option<[f32; 2]>) {
+        (
+            self.start,
+            self.fingers.iter().flatten().next().map(|v| v.1),
+        )
+    }
     fn pair(&self) -> Option<([f32; 2], f32)> {
         let [Some((_, a)), Some((_, b))] = self.fingers else {
             return None;

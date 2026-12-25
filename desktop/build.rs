@@ -19,7 +19,11 @@ fn main() {
         .max()
         .unwrap_or_else(|| "rc.exe".into());
     let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    for (bin, name) in [("luma", "demo"), ("video_app", "video")] {
+    for (bin, name) in [
+        ("luma", "demo"),
+        ("video_app", "video"),
+        ("moments_app", "moments"),
+    ] {
         let script = dir.join(format!("{name}.rc"));
         let output = dir.join(format!("{name}.res"));
         let icon = env::current_dir()

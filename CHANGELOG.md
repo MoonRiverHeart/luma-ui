@@ -1,3 +1,26 @@
+# Luma UI v0.5.0
+
+2026-12-25
+
+### Luma Moments 独立动效图鉴
+
+下载以 **`luma-moments-0.5.0-`** 开头的文件，启动后直接进入动效图鉴。新应用有独立的折扇图标和应用标识 `dev.luma.moments`，可与 Luma UI 和 Luma Video 同时安装。
+
+- 新增 36 个 Rust 交互控件和 18 种加载动画，包含弹弦、果冻方块、滑动确认、标签输入、拉绳灯等。支持触摸、鼠标、深浅色和 Paper / Classic 风格。
+- 加载动画可以调色、调速、调大小和暂停。点名称放大单项。验证码可试用 `2468`。下载、发送和波形播放使用本地模拟数据。
+- 框架可通过 `luma_ui::moments` 单独使用控件。[预览和组件文档](https://github.com/MoonRiverHeart/luma-ui/blob/v0.5.0/docs/moments.md) · [设计参考 UI Moments](https://github.com/guanmo-ai/ui-moments)
+
+### 选择安装包
+
+| 平台 | Luma Moments |
+| --- | --- |
+| Windows x86_64、Linux x86_64、macOS Apple Silicon | 下载对应 ZIP，运行 `moments_app.exe`、`moments_app` 或 Luma Moments.app |
+| Android | `luma-moments-0.5.0-android.apk`，临时测试签名 |
+| iPhone / iPad | `luma-moments-0.5.0-ios-unsigned.ipa`，需自行签名。另有 ARM64 模拟器 ZIP |
+| 鸿蒙 | `luma-moments-0.5.0-harmonyos.zip` 是 DevEco 工程。OpenHarmony 提供未签名 HAP |
+
+控件示例和视频应用继续分别使用 `luma-ui-*` 和 `luma-video-*`。详见[移动端安装说明](https://github.com/MoonRiverHeart/luma-ui/blob/v0.5.0/mobile/README.md)。
+
 # Luma UI v0.4.1
 
 2026-12-20

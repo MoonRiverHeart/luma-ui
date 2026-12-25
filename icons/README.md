@@ -1,6 +1,6 @@
-# Luma UI 与 Luma Video 图标
+# Luma UI、Luma Video 与 Luma Moments 图标
 
-两枚图标用内置 imagegen 生成。启动图标、桌面窗口和系统资源使用同一套原图，按各平台尺寸导出。1024 像素版本位于 [Assets.xcassets](../mobile/ios/Example/Assets.xcassets)。
+三枚图标用内置 imagegen 生成。启动图标、桌面窗口和系统资源使用同一套原图，按各平台尺寸导出。1024 像素版本位于 [Assets.xcassets](../mobile/ios/Example/Assets.xcassets)。
 
 ## 控件示例
 
@@ -9,3 +9,7 @@ Use case: logo-brand. Design a single real native launcher icon for a tactile, m
 ## 视频画布
 
 Use case: logo-brand. One actual native launcher icon artwork for Luma's independent video app, exactly square, full bleed to every edge. A strong, simple, distinctive kinetic emblem built from two bold overlapping circular paper disks offset on a modest diagonal, like two pebbles in a ripple. A large ivory disk in front with a large perfectly clear dark petrol-teal right-pointing triangular PLAY cutout with slightly softened tips, a warm persimmon-orange disk peeking out from behind toward the upper right as a bold asymmetric crescent; a tiny separate golden apricot circle a little above left like a satellite. Harmonious centered composition. Silky printed-paper softness, gently modeled depth where disks overlap, clean crisp curves, very subtle grain. Deep peacock teal background solid across the entire square with barely perceptible tonal shift. The symbol and small satellite together occupy the central 63 percent, ample dark teal breathing room. Legible and confident even at 32px. Flat front view. No text, no type, no logo words, no borders, no frames, no squircle, no white margin or outer tile, no mockup, no extra decorations or fine lines. Entire 1:1 canvas is the actual icon, fully opaque.
+
+## 动效图鉴
+
+Use case: logo-brand. Create ONE beautiful raster launcher icon artwork for Luma Moments, a playful motion gallery. Square 1:1 edge-to-edge opaque warm golden apricot background. Front-facing orthographic Bauhaus kinetic paper cutout. Center a striking ascending fan of three thick short rounded paper paddles sharing a common circular pivot near lower left, sweeping from a horizontal dark peacock teal capsule to a diagonal burnt vermilion capsule to a nearly vertical warm ivory capsule, like three consecutive frames of a spring arm in motion. A single small dark teal circular rivet is inset at the shared pivot on the ivory paddle. The fan is elegantly centered, occupies the central 59 percent of canvas width ONLY, leaving comfortable gold margin for platform icon masks. Subtly tactile satin paper texture, fine short contact shadows, precise geometry, solid shapes, high contrast legible in miniature. No text, no frames, no borders, no mockup, no corner rounding, no icon tile outline. One full-bleed composition.

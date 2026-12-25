@@ -6,6 +6,7 @@
 #define JNI(name) Java_dev_luma_demo_LumaView_##name
 
 JNIEXPORT jint JNICALL JNI(create)(JNIEnv *env, jclass cls) { return luma_create(); }
+JNIEXPORT jint JNICALL JNI(createMoments)(JNIEnv *env, jclass cls) { return luma_create_moments(); }
 JNIEXPORT jint JNICALL JNI(createVideo)(JNIEnv *env, jclass cls) { return luma_create_video(); }
 JNIEXPORT jfloat JNICALL JNI(videoVolume)(JNIEnv *env, jclass cls, jint v) { return luma_video_volume(v); }
 JNIEXPORT jboolean JNICALL JNI(videoFullscreen)(JNIEnv *env, jclass cls, jint v) { return luma_video_fullscreen(v); }
@@ -19,6 +20,15 @@ JNIEXPORT void JNICALL JNI(videoStatus)(JNIEnv *env, jclass cls, jint v, jdouble
     luma_video_status(v, pos, duration, state);
 }
 JNIEXPORT jboolean JNICALL JNI(closeVideo)(JNIEnv *env, jclass cls, jint v) { return luma_close_video(v); }
+JNIEXPORT jbyteArray JNICALL JNI(takeCopy)(JNIEnv *env, jclass cls, jint v) {
+    uint8_t buf[4096];
+    jsize len = (jsize)luma_take_copy(v, buf, sizeof(buf));
+    if (!len) return NULL;
+    jbyteArray data = (*env)->NewByteArray(env, len);
+    if (data) (*env)->SetByteArrayRegion(env, data, 0, len, (const jbyte *)buf);
+    return data;
+}
+
 JNIEXPORT jstring JNICALL JNI(takeVideo)(JNIEnv *env, jclass cls, jint v) {
     char url[4096];
     return luma_take_video(v, url, sizeof(url)) ? (*env)->NewStringUTF(env, url) : NULL;
