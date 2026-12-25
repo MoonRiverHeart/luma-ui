@@ -131,10 +131,11 @@ def mac_app(archive, kind, root, executable, program):
 
 if platform in desktops:
     ext = ".exe" if platform.startswith("windows") else ""
+    binaries = Path("target/aarch64-apple-darwin/release" if platform == "macos-arm64" else "target/release")
     for kind, root in apps.items():
         with ZipFile(out / f"{root}-{platform}.zip", "w", ZIP_DEFLATED) as archive:
             program = f"{kind}_app{ext}"
-            executable = Path("target/release") / ("luma" + ext if kind == "demo" else program)
+            executable = binaries / ("luma" + ext if kind == "demo" else program)
             if platform == "macos-arm64":
                 mac_app(archive, kind, root, executable, program)
             else:

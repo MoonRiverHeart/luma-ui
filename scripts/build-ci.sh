@@ -4,7 +4,14 @@ cd "$(dirname "$0")/.."
 export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 
 case "$1" in
-    linux-x86_64|windows-x86_64|macos-arm64)
+    macos-arm64)
+        rustup target add aarch64-apple-darwin
+        cargo build --locked --release --target aarch64-apple-darwin --bin luma --bin video_app --bin moments_app
+        for app in luma video_app moments_app; do
+            xcrun lipo "target/aarch64-apple-darwin/release/$app" -verify_arch arm64
+        done
+        ;;
+    linux-x86_64|windows-x86_64)
         cargo build --locked --release --bin luma --bin video_app --bin moments_app
         if [[ "$1" == linux-x86_64 && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
             python3 scripts/atlas-ci.py
