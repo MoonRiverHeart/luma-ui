@@ -279,6 +279,26 @@ pub struct ActionRow {
 }
 
 impl ActionRow {
+    /// One to three peer actions, with no reserved space for a field.
+    /// Stack when the targets would be narrower than 64 logical pixels.
+    pub fn balanced(width: f32, count: usize) -> Self {
+        let width = width.max(0.);
+        let count = count.clamp(1, 3);
+        let mut slots = [Rect::default(); 3];
+        let step = (width + 6.) / count as f32;
+        for (i, slot) in slots[..count].iter_mut().enumerate() {
+            *slot = if step < 70. {
+                Rect::new(0., i as f32 * 34., width, 28.)
+            } else {
+                Rect::new(i as f32 * step, 0., step - 6., 28.)
+            };
+        }
+        Self {
+            height: slots[count - 1].bottom(),
+            slots,
+        }
+    }
+
     pub fn new(width: f32, count: usize) -> Self {
         let width = width.max(0.);
         let count = count.clamp(1, 3);

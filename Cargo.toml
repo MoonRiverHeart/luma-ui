@@ -1,5 +1,5 @@
 [workspace]
-members = ["mobile", "desktop", "demo/video"]
+members = ["retained", "mobile", "desktop", "demo/video"]
 default-members = [".", "desktop"]
 resolver = "3"
 

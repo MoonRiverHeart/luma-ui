@@ -1,0 +1,12 @@
+[package]
+name = "luma-retained"
+version = "0.1.0"
+edition = "2021"
+description = "Retained Luma UI controls, layout, event routing and draw lists for engine hosts"
+
+[dependencies]
+luma-ui = { path = "..", default-features = false, features = ["color-glyphs"] }
+parking_lot = "0.12"
+uuid = { version = "1.10", features = ["v4"] }
+png = "0.18"
+arboard = { version = "3.4", default-features = false }

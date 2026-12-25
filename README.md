@@ -4,6 +4,8 @@
 
 用 Rust 写的轻量即时模式 UI。桌面窗口和移动端视图共用一套控件、布局和绘制代码。状态保存在普通 Rust 变量里，控件接收可变引用，按钮在触发时返回 `true`。
 
+对于自带渲染循环的宿主，[Luma Retained](retained/README.md) 提供可复用控件树、事件派发、动作反馈和分层绘制列表。
+
 ![Luma UI 桌面应用](docs/luma.png)
 
 [查看深色预览](docs/dark.png) · [最小示例](examples/counter.rs) · [桌面入口](desktop/main.rs) · [百万星表压测](docs/atlas.md) · [视频画布](#视频画布) · [RGBA 预览](#在视口中预览-rgba-颜色) · [Luma Agent](harness/README.md) · [动效图鉴](docs/moments.md) · [移动端接入](mobile/README.md) · [版本记录](CHANGELOG.md)

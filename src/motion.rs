@@ -40,7 +40,7 @@ pub(crate) struct Motion {
     zoom: Option<(Instant, f32, f32)>,
     window: Option<[Spring; 2]>,
     settle: Option<Instant>,
-    controls: HashMap<(Role, [i32; 4]), Control>,
+    controls: HashMap<(Role, [i32; 4]), ControlMotion>,
     mode: MotionMode,
     dynamics: Dynamics,
     pages: pages::Pages,
@@ -161,7 +161,7 @@ impl Motion {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Role {
+pub enum Role {
     Custom,
     Button,
     Row,
@@ -184,11 +184,44 @@ impl Role {
         }
     }
 }
-struct Control {
+/// Persistent interaction state for one control, independent of window and renderer.
+pub struct ControlMotion {
     springs: [Spring; 2],
     value: [f32; 2],
     goal: [f32; 2],
     time: Instant,
+}
+
+impl ControlMotion {
+    /// The two channels usually represent hover and press. A selection
+    /// indicator may also use the first channel as its checked progress.
+    pub fn new(now: Instant, initial: [f32; 2]) -> Self {
+        Self {
+            springs: initial.map(|v| Spring::new(v, now)),
+            value: initial,
+            goal: initial,
+            time: now,
+        }
+    }
+
+    /// Sample at the renderer's frame time. The flag requests another redraw.
+    pub fn sample(
+        &mut self,
+        role: Role,
+        now: Instant,
+        goal: [f32; 2],
+        clicked: bool,
+    ) -> ([f32; 2], bool) {
+        self.time = now;
+        let (rise, contact, impulse) = role.response();
+        let a = self.springs[0].step(goal[0], now, rise, 0.003);
+        let mut b = self.springs[1].step(goal[1], now, contact, 0.003);
+        if clicked && self.springs[1].value < 0.16 && impulse > 0. {
+            self.springs[1].push(contact * impulse);
+            b = true;
+        }
+        ([self.springs[0].value, self.springs[1].value], a || b)
+    }
 }
 
 impl Ui<'_> {
@@ -262,29 +295,18 @@ impl Ui<'_> {
         if !hover && !press && !clicked && !controls.contains_key(&key) {
             return (0., 0.);
         }
-        let v = controls.entry(key).or_insert(Control {
-            springs: [Spring::new(0., now); 2],
-            value: [0., 0.],
-            goal: [0., 0.],
-            time: now,
-        });
+        let v = controls
+            .entry(key)
+            .or_insert_with(|| ControlMotion::new(now, [0.; 2]));
         if self.motion.mode == MotionMode::Expressive {
-            v.time = now;
-            let (rise, contact, impulse) = role.response();
-            let a = v.springs[0].step(goal[0], now, rise, 0.003);
-            let mut b = v.springs[1].step(goal[1], now, contact, 0.003);
-            if clicked && v.springs[1].value < 0.16 && impulse > 0. {
-                v.springs[1].push(contact * impulse);
-                b = true;
-            }
-            let result = (v.springs[0].value, v.springs[1].value);
-            if !a && !b && goal == [0., 0.] {
+            let ([hover, press], moving) = v.sample(role, now, goal, clicked);
+            if !moving && goal == [0., 0.] {
                 controls.remove(&key);
             }
-            if a || b {
+            if moving {
                 self.request_animation_frame();
             }
-            return result;
+            return (hover, press);
         }
         let elapsed = now.saturating_duration_since(v.time).as_secs_f32();
         v.time = now;
