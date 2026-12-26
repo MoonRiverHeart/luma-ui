@@ -1752,6 +1752,7 @@ name = "luma-desktop"
 version = "0.5.0"
 dependencies = [
  "arboard",
+ "image",
  "libc",
  "libloading",
  "luma-ui",
@@ -1764,16 +1765,24 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "ureq",
+ "url",
 ]
 
 [[package]]
 name = "luma-mobile"
 version = "0.5.0"
 dependencies = [
+ "image",
+ "libc",
  "luma-ui",
  "luma-video",
  "midly",
+ "rustls",
+ "serde",
+ "serde_json",
  "tiny-skia",
+ "ureq",
+ "url",
 ]
 
 [[package]]

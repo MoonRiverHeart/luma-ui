@@ -272,6 +272,19 @@ impl Decoder {
         }
     }
     pub fn sync(&mut self, map: &mut luma_video::VideoMap, size: [u32; 2]) {
+        let (stamp, error) = self.poll(size, false);
+        if let Some((p, d, state)) = stamp {
+            map.playback(p, d, state)
+        }
+        if let Some(error) = error {
+            map.playback_error(error)
+        }
+    }
+    pub fn poll(
+        &mut self,
+        size: [u32; 2],
+        audio: bool,
+    ) -> (Option<(f64, f64, PlaybackState)>, Option<&'static str>) {
         if self.size != size {
             self.size = size;
             let _ = self.tx.send(Message::Resize(size));
@@ -282,14 +295,12 @@ impl Decoder {
         }
         // The worker can already be reusing the first pending buffer.
         // Keep the poster until sync has acquired an actual front buffer.
-        if self.frame.is_some()
-            && let Some((p, d, state)) = out.stamp.take()
-        {
-            map.playback(p, d, state);
-        }
-        if let Some(error) = out.error.take() {
-            map.playback_error(error);
-        }
+        let stamp = if audio || self.frame.is_some() {
+            out.stamp.take()
+        } else {
+            None
+        };
+        (stamp, out.error.take())
     }
     pub fn set_volume(&self, volume: f32) {
         let _ = self.tx.send(Message::Volume(volume));
@@ -304,6 +315,14 @@ fn decode(
     rx: mpsc::Receiver<Message>,
     output: &Mutex<Output>,
 ) -> Result<()> {
+    let audio = std::path::Path::new(url)
+        .extension()
+        .and_then(|v| v.to_str())
+        .is_some_and(|ext| {
+            ["mp3", "flac", "m4a", "wav", "ogg"]
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(ext))
+        });
     let p = Player::open(url)?;
     let start = Instant::now();
     let mut last = None;
@@ -334,7 +353,7 @@ fn decode(
         }
         // SAFETY: this thread exclusively owns the live render context.
         let changed = unsafe { (p.api.update)(p.render) } & 1 != 0;
-        if changed || (redraw && p.seconds(c"time-pos").is_some()) {
+        if !audio && (changed || (redraw && p.seconds(c"time-pos").is_some())) {
             let [w, h] = size;
             // Recycle the unpresented buffer. The UI owns only the front
             // buffer and never waits for the decoder to paint the back one.
@@ -359,7 +378,9 @@ fn decode(
             }
         }
         let paused = p.flag(c"pause");
-        if !redraw && let Some(time) = p.seconds(c"time-pos") {
+        if (audio || !redraw)
+            && let Some(time) = p.seconds(c"time-pos")
+        {
             let duration = p.seconds(c"duration").unwrap_or(0.);
             let state = if p.flag(c"eof-reached") {
                 PlaybackState::Ended
@@ -379,6 +400,8 @@ fn decode(
         }
         delay = Duration::from_millis(if paused {
             42
+        } else if audio {
+            65
         } else if last.is_none() {
             24
         } else {

@@ -24,9 +24,11 @@ required-features = ["desktop"]
 default = ["desktop"]
 desktop = ["luma-ui/clipboard", "luma-ui/rich-text", "luma-ui/screen-picker",
            "dep:rodio", "dep:midly", "dep:rfd", "dep:arboard", "dep:serde",
-           "dep:serde_json", "dep:ureq", "dep:rustls", "dep:tiny-skia"]
+           "dep:serde_json", "dep:ureq", "dep:rustls", "dep:tiny-skia", "dep:image"]
 
 [dependencies]
+url = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
 luma-video = { path = "../demo/video" }
 luma-ui = { path = "..", default-features = false }
 arboard = { version = "3", optional = true, default-features = false }
@@ -41,5 +43,10 @@ tiny-skia = { version = "0.11", optional = true, default-features = false, featu
 
 libloading = "0.8"
 
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[[bin]]
+name = "desktop_app"
+path = "shell.rs"
+required-features = ["desktop"]

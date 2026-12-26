@@ -13,6 +13,7 @@ pub enum Edition {
     Demo,
     Video,
     Moments(Box<crate::moments::Gallery>),
+    Desktop(Box<crate::shell::Desktop>),
 }
 
 pub struct App {
@@ -53,6 +54,9 @@ impl Default for App {
 
 impl App {
     pub fn release_images(&mut self) {
+        if let Edition::Desktop(shell) = &mut self.edition {
+            shell.release_images();
+        }
         self.demos.suspend();
         self.layer = None;
         self.image = None;
@@ -61,6 +65,13 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let b = ui.content_bounds();
         match &mut self.edition {
+            Edition::Desktop(shell) => {
+                if let Some(img) = self.image.take() {
+                    shell.import(img)
+                }
+                shell.show(ui, true);
+                return;
+            }
             Edition::Video => {
                 self.demos.video.show_app(ui, false);
                 self.demos.video.native_player(ui, None);

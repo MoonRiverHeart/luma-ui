@@ -29,6 +29,7 @@ public final class LumaView extends View {
     private static native int create();
     private static native int createVideo();
     private static native int createMoments();
+    private static native int createDesktop(String root);
     private static native float videoVolume(int view);
     private static native boolean videoFullscreen(int view);
     private MediaPlayer media;
@@ -37,6 +38,8 @@ public final class LumaView extends View {
     private static native void destroy(int view);
     private static native void suspend(int view);
     private static native String takeVideo(int view);
+    private static native byte[] takeDesktopIntent(int view);
+    private static native void commitText(int view, byte[] text);
     private static native byte[] takeCopy(int view);
     private static native float videoLeft(int view);
     private static native float videoTop(int view);
@@ -186,7 +189,7 @@ public final class LumaView extends View {
         video.setVideoURI(Uri.parse(url), headers);
     }
 
-    private static native boolean takeImageRequest(int view);
+    private static native int takeImageRequest(int view);
     private static native boolean loadImage(int view, Bitmap image);
     private static native void safeInsets(int view, int left, int top, int right, int bottom);
     private static native int render(int view, Bitmap bitmap, float density);
@@ -232,6 +235,7 @@ public final class LumaView extends View {
     private Bitmap pixels;
     private int background;
     Runnable chooseImage;
+    Runnable capturePhoto;
     private final Runnable wake = this::invalidate;
 
     public LumaView(Context context) { super(context); VideoSession.init(context); }
@@ -247,6 +251,7 @@ public final class LumaView extends View {
         switch (getContext().getPackageName()) {
             case "dev.luma.video": handle = createVideo(); break;
             case "dev.luma.moments": handle = createMoments(); break;
+            case "dev.luma.desktop": handle = createDesktop(getContext().getFilesDir().getAbsolutePath()); break;
             default: handle = create();
         }
         requestApplyInsets();
@@ -321,7 +326,27 @@ public final class LumaView extends View {
         syncAudio();
         suspended = false;
         if (player != null || fullscreen || videoTop(handle) > 0) post(this::syncPlayer);
-        if (chooseImage != null && takeImageRequest(handle)) post(chooseImage);
+        int request = takeImageRequest(handle);
+        if ("dev.luma.desktop".equals(getContext().getPackageName())) {
+            byte[] data = takeDesktopIntent(handle);
+            if (data != null && getContext() instanceof MainActivity) {
+                String target = new String(data, StandardCharsets.UTF_8);
+                post(() -> {
+                    if (target.startsWith("edit:")) {
+                        android.widget.EditText edit = new android.widget.EditText(getContext());
+                        edit.setText(target.substring(5));
+                        edit.setSelection(edit.length());
+                        new android.app.AlertDialog.Builder(getContext()).setView(edit)
+                            .setNegativeButton("取消", null).setPositiveButton("完成", (dialog, which) -> {
+                                commitText(handle, edit.getText().toString().getBytes(StandardCharsets.UTF_8));
+                                invalidate();
+                            }).show();
+                    } else ((MainActivity) getContext()).launchTarget(target);
+                });
+            }
+        }
+        if (request == 1 && chooseImage != null) post(chooseImage);
+        if (request == 2 && capturePhoto != null) post(capturePhoto);
         removeCallbacks(wake);
         if (delay == 0) postInvalidateOnAnimation();
         else if (delay > 0) postDelayed(wake, delay);

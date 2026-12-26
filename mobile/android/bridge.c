@@ -34,8 +34,34 @@ JNIEXPORT jstring JNICALL JNI(takeVideo)(JNIEnv *env, jclass cls, jint v) {
     return luma_take_video(v, url, sizeof(url)) ? (*env)->NewStringUTF(env, url) : NULL;
 }
 
-JNIEXPORT jboolean JNICALL JNI(takeImageRequest)(JNIEnv *env, jclass cls, jint v) {
-    return luma_take_image_request(v) ? JNI_TRUE : JNI_FALSE;
+JNIEXPORT jbyteArray JNICALL JNI(takeDesktopIntent)(JNIEnv *env, jclass cls, jint v) {
+    char data[4096];
+    jsize len = (jsize)luma_take_desktop_intent(v, data, sizeof(data));
+    if (!len) return NULL;
+    jbyteArray bytes = (*env)->NewByteArray(env, len);
+    if (bytes) (*env)->SetByteArrayRegion(env, bytes, 0, len, (const jbyte *)data);
+    return bytes;
+}
+
+JNIEXPORT void JNICALL JNI(commitText)(JNIEnv *env, jclass cls, jint v, jbyteArray text) {
+    jsize len = (*env)->GetArrayLength(env, text);
+    jbyte *data = (*env)->GetByteArrayElements(env, text, NULL);
+    if (data) {
+        luma_desktop_commit(v, (const uint8_t *)data, len);
+        (*env)->ReleaseByteArrayElements(env, text, data, JNI_ABORT);
+    }
+}
+
+JNIEXPORT jint JNICALL JNI(createDesktop)(JNIEnv *env, jclass cls, jstring root) {
+    const char *path = (*env)->GetStringUTFChars(env, root, NULL);
+    if (!path) return 0;
+    jint id = luma_create_desktop(path);
+    (*env)->ReleaseStringUTFChars(env, root, path);
+    return id;
+}
+
+JNIEXPORT jint JNICALL JNI(takeImageRequest)(JNIEnv *env, jclass cls, jint v) {
+    return luma_take_image_request(v);
 }
 
 JNIEXPORT jboolean JNICALL JNI(loadImage)(JNIEnv *env, jclass cls, jint v, jobject bitmap) {

@@ -21,6 +21,26 @@ import android.view.WindowManager.LayoutParams;
 public final class MainActivity extends Activity {
     private LumaView surface;
 
+    private boolean interactive;
+    private final Runnable settle = () -> refresh(false);
+
+    private void refresh(boolean active) {
+        if (interactive == active) return;
+        interactive = active;
+        LayoutParams attrs = getWindow().getAttributes();
+        attrs.preferredRefreshRate = active ? 120f : 0f;
+        getWindow().setAttributes(attrs);
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if ("dev.luma.desktop".equals(getPackageName()) && event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) {
+            refresh(true);
+            surface.removeCallbacks(settle);
+            surface.postDelayed(settle, 320);
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Window window = getWindow();
@@ -39,6 +59,13 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         surface = new LumaView(this);
+        surface.capturePhoto = () -> {
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                CameraSheet.show(this, surface);
+            } else {
+                requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 22);
+            }
+        };
         surface.chooseImage = () -> startActivityForResult(
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("image/*"), 1);
@@ -53,8 +80,46 @@ public final class MainActivity extends Activity {
         if (!surface.backFromVideo()) super.onBackPressed();
     }
 
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] grants) {
+        super.onRequestPermissionsResult(code, names, grants);
+        if (code == 22 && grants.length > 0 && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            CameraSheet.show(this, surface);
+        }
+    }
+
+    void launchTarget(String target) {
+        if (!"audio".equals(target) && !"video".equals(target)) return;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(target + "/*"), 3);
+        } catch (android.content.ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, "无法选择媒体", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == 3 && result == RESULT_OK && data != null && data.getData() != null) {
+            android.widget.VideoView player = new android.widget.VideoView(this);
+            android.app.Dialog dialog = new android.app.Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            FrameLayout panel = new FrameLayout(this);
+            panel.setBackgroundColor(Color.BLACK);
+            panel.addView(player, new FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER));
+            android.widget.Button close = new android.widget.Button(this);
+            close.setText("关闭");
+            close.setOnClickListener(v -> dialog.dismiss());
+            panel.addView(close, new FrameLayout.LayoutParams(-2, -2, android.view.Gravity.END));
+            dialog.setContentView(panel);
+            dialog.setOnDismissListener(d -> player.stopPlayback());
+            dialog.show();
+            dialog.getWindow().setLayout(-1, (int)(getResources().getDisplayMetrics().heightPixels * .72));
+            android.widget.MediaController controls = new android.widget.MediaController(this);
+            player.setMediaController(controls);
+            player.setVideoURI(data.getData());
+            player.setOnPreparedListener(p -> { player.start(); controls.show(0); });
+            return;
+        }
         if (code != 1 || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         new Thread(() -> {
@@ -80,7 +145,8 @@ public final class MainActivity extends Activity {
             opt.inJustDecodeBounds = false;
             opt.inPreferredConfig = Bitmap.Config.ARGB_8888;
             opt.inSampleSize = 1;
-            while ((long)(opt.outWidth / opt.inSampleSize) * (opt.outHeight / opt.inSampleSize) > 8388608 ||
+            while ((long)(opt.outWidth / opt.inSampleSize) * (opt.outHeight / opt.inSampleSize) >
+                    ("dev.luma.desktop".equals(getPackageName()) ? 2097152 : 8388608) ||
                     Math.max(opt.outWidth, opt.outHeight) / opt.inSampleSize > 16384)
                 opt.inSampleSize *= 2;
             try (InputStream stream = getContentResolver().openInputStream(uri)) {

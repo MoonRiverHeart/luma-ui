@@ -14,13 +14,14 @@
 
 ## 启动方式
 
-同一版本提供三个可独立安装的应用，桌面均为无系统标题栏窗口。Windows 的程序名带 `.exe`，macOS 可直接打开应用包。
+当前源码可构建四个独立应用，桌面均为无系统标题栏窗口。Windows 的程序名带 `.exe`，macOS 可直接打开应用包。
 
 | 应用 | 发布包前缀 | 桌面入口 | 内容 |
 | --- | --- | --- | --- |
 | <img src="icons/demo.png" width="36" alt=""> Luma UI | `luma-ui-` | `demo_app` | 九个[控件示例](demo/navigation.rs)，点左上角图标查看目录 |
 | <img src="icons/video.png" width="36" alt=""> Luma Video | `luma-video-` | `video_app` | 视频画布、评论、原生播放和弹幕 |
 | <img src="icons/moments.png" width="36" alt=""> Luma Moments | `luma-moments-` | `moments_app` | [动效图鉴](docs/moments.md)，36 个交互控件和 18 个加载动效 |
+| <img src="icons/desktop.png" width="36" alt=""> Luma Desktop | `luma-desktop-` | `desktop_app` | [自适应桌面](docs/luma-desktop.md)，多开、分屏、浮动窗口和 32 个应用入口 |
 
 从源码运行控件示例时，Cargo 二进制名为 `luma`。
 
@@ -31,6 +32,10 @@ cargo run --locked --release
 cargo run --locked --release -- --demo all
 cargo run --locked --release -- --demo workbench --snapshot preview.png
 ```
+
+运行 `cargo run --locked --release --bin desktop_app` 进入独立桌面。窗口高于宽时切到手机主屏，点窗口右上角的分屏图标可选择新的应用或已有窗口。
+
+[![Luma Desktop 横屏桌面](docs/desktop-home.jpg)](docs/luma-desktop.md)
 
 [桌面命令行入口](docs/desktop.md)列出所有页面。仅在明确指定 `--headless` 或 `--snapshot` 时单帧离屏渲染。Atlas 压测和 `motion_probe` 仍可独立运行。
 
@@ -467,7 +472,7 @@ fn card(ui: &mut Ui, id: u64, target: Rect) -> bool {
 
 ## GitHub Actions 构建与发布
 
-[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。每个平台分别打包控件示例、视频应用和动效图鉴。
+[工作流](.github/workflows/ci.yml) 对合入 `main` 的提交和目标为 `main` 的拉取请求执行格式检查、Clippy、全功能测试及无桌面依赖测试。发布时并行构建 Linux x86_64、Windows x86_64、macOS arm64、Android、iOS 和鸿蒙。每个平台分别打包控件示例、视频应用、动效图鉴和自适应桌面。
 
 1. **试构建**。在 [Build and release](https://github.com/MoonRiverHeart/luma-ui/actions/workflows/ci.yml) 选择 **Run workflow**，保持 `publish` 关闭。默认构建所有平台。勾选 `mobile_only` 可单独生成移动端应用，从运行页面下载 `build-android`、`build-ios` 和 `build-harmonyos`。
 2. **准备版本**。同步各 Cargo 清单、锁文件、Android、iOS 和鸿蒙的版本号，递增三个移动端的版本代码。在 [CHANGELOG.md](CHANGELOG.md) 添加标题为 `# Luma UI vX.Y.Z` 的版本说明。

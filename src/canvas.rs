@@ -215,3 +215,36 @@ impl Ui<'_> {
         out
     }
 }
+
+/// Snapshot of a non-interactive backdrop while the foreground canvas has
+/// exclusive pointer capture. Hit IDs remain stable for the drag owner.
+pub struct DragBackdrop {
+    pixels: crate::Pixmap,
+    hits: Vec<(Rect, Kind)>,
+    scale: f32,
+}
+impl Ui<'_> {
+    pub fn canvas_press(&self) -> Option<[f32; 2]> {
+        let c = &self.input.canvas;
+        (c.owner.is_some() && c.fingers != [None; 2]).then_some(c.start)
+    }
+    pub fn capture_backdrop(&mut self) -> DragBackdrop {
+        DragBackdrop {
+            pixels: self.paint.snapshot(),
+            hits: self.input.hits.clone(),
+            scale: self.paint.scale(),
+        }
+    }
+    pub fn restore_backdrop(&mut self, layer: &DragBackdrop) -> bool {
+        if self.canvas_press().is_none()
+            || layer.scale != self.paint.scale()
+            || layer.pixels.width() != self.paint.target.width()
+            || layer.pixels.height() != self.paint.target.height()
+        {
+            return false;
+        }
+        self.paint.background(&layer.pixels);
+        self.input.hits.clone_from(&layer.hits);
+        true
+    }
+}

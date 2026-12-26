@@ -5,7 +5,9 @@ struct Gallery: UIViewRepresentable {
     @Binding var dark: Bool
     @Binding var fullscreen: Bool
     func makeUIView(context: Context) -> LumaView {
-        #if LUMA_MOMENTS
+        #if LUMA_DESKTOP
+        let view = LumaView(frame: .zero, edition: .desktop)
+        #elseif LUMA_MOMENTS
         let view = LumaView(frame: .zero, edition: .moments)
         #elseif LUMA_VIDEO
         let view = LumaView(frame: .zero, videoOnly: true)

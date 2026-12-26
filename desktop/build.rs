@@ -23,6 +23,7 @@ fn main() {
         ("luma", "demo"),
         ("video_app", "video"),
         ("moments_app", "moments"),
+        ("desktop_app", "desktop"),
     ] {
         let script = dir.join(format!("{name}.rc"));
         let output = dir.join(format!("{name}.res"));

@@ -34,12 +34,15 @@ if [[ ! -f "$key" ]]; then
     keytool -genkeypair -storetype PKCS12 -keystore "$key" -storepass android -alias demo \
         -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Luma UI Demo"
 fi
-for app in demo video moments; do
+for app in demo video moments desktop; do
     mkdir -p "$work/$app/res/mipmap-xxxhdpi"
     cp "icons/$app.png" "$work/$app/res/mipmap-xxxhdpi/launcher.png"
     manifest="$work/$app/AndroidManifest.xml"
     if [[ "$app" == video ]]; then
         sed 's/package="dev.luma.demo"/package="dev.luma.video"/;s/android:label="Luma UI"/android:label="Luma Video"/' mobile/android/AndroidManifest.xml >"$manifest"
+    elif [[ "$app" == desktop ]]; then
+        sed '/android.permission.INTERNET/a\    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
+            s/package="dev.luma.demo"/package="dev.luma.desktop"/;s/android:label="Luma UI"/android:label="Luma Desktop"/' mobile/android/AndroidManifest.xml >"$manifest"
     elif [[ "$app" == moments ]]; then
         sed '/android.permission.INTERNET/d;s/package="dev.luma.demo"/package="dev.luma.moments"/;s/android:label="Luma UI"/android:label="Luma Moments"/' mobile/android/AndroidManifest.xml >"$manifest"
     else

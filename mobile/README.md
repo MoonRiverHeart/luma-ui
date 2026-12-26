@@ -1,10 +1,16 @@
 # 在移动端使用 Luma UI
 
-移动端发行包分为 **Luma UI**（`luma-ui-*`，`dev.luma.demo`）、**Luma Video**（`luma-video-*`，`dev.luma.video`）和 **Luma Moments**（`luma-moments-*`，`dev.luma.moments`）。三个应用可同时安装。视频应用使用独立存储，首次使用个人列表需重新扫码。
+当前源码可构建 **Luma UI**（`luma-ui-*`，`dev.luma.demo`）、**Luma Video**（`luma-video-*`，`dev.luma.video`）、**Luma Moments**（`luma-moments-*`，`dev.luma.moments`）和 **Luma Desktop**（`luma-desktop-*`，`dev.luma.desktop`）。四个应用可同时安装。视频应用使用独立存储，首次使用个人列表需重新扫码。
 
 在控件示例点顶部 **Paper / Classic** 切换风格。右边的深色开关独立控制配色。自定义宿主可在构造 `MobileSurface` 前调用 `Context::with_style`，或在运行中调用 `MobileSurface::set_style` 并请求下一帧。[自定义风格示例](../README.md#切换风格)
 
 Android、iOS 和鸿蒙共用 [App::show](src/app.rs)。先改这个函数里的普通 Rust 字段和控件，再运行对应平台的构建脚本。原生视图只负责传递触摸、提供可用区域、显示像素和安排重绘。构建脚本从仓库根目录执行，使用稳定版 Rust、Bash 和 Cargo 默认的 `target` 目录。
+
+## 自适应桌面
+
+[桌面示例](../docs/luma-desktop.md) 使用 `luma_create_desktop(root)` 创建实例。传入应用私有可写目录，Rust 在其下建立 LumaDesktop 资料库。宿主将相机和相册的结果交给 `luma_image_buffer`。文本编辑和本地音视频选择请求由 `luma_take_desktop_intent` 取出，文本结果通过 `luma_desktop_commit` 返回。Android、iOS、OpenHarmony 的原生示例包含实现。
+
+Xcode 选择 `SWIFT_ACTIVE_COMPILATION_CONDITIONS = LUMA_DESKTOP`、`ASSETCATALOG_COMPILER_APPICON_NAME = desktop` 和应用标识 `dev.luma.desktop`。
 
 ## 独立动效图鉴
 
@@ -117,6 +123,9 @@ adb install -r target/android/luma-demo.apk
 adb shell am start -n dev.luma.demo/.MainActivity
 adb install -r target/android/luma-video.apk
 adb shell am start -n dev.luma.video/dev.luma.demo.MainActivity
+adb install -r target/android/luma-desktop.apk
+adb shell am start -n dev.luma.desktop/dev.luma.demo.MainActivity
+
 adb install -r target/android/luma-moments.apk
 adb shell am start -n dev.luma.moments/dev.luma.demo.MainActivity
 ```
@@ -180,4 +189,4 @@ export NODE_PATH="$PWD/target/hvigor/node_modules"
 mobile/harmony/assemble-openharmony.sh
 ```
 
-输出为 `target/harmony/luma-demo-unsigned.hap`、`target/harmony/luma-video-unsigned.hap` 和 `target/harmony/luma-moments-unsigned.hap`。此包使用 OpenHarmony SDK，未签名。华为设备调试请使用上面的 HarmonyOS 工程和对应签名。
+输出为 `target/harmony/luma-demo-unsigned.hap`、`target/harmony/luma-video-unsigned.hap`、`target/harmony/luma-moments-unsigned.hap` 和 `target/harmony/luma-desktop-unsigned.hap`。此包使用 OpenHarmony SDK，未签名。华为设备调试请使用上面的 HarmonyOS 工程和对应签名。

@@ -296,6 +296,11 @@ impl Scene {
         })
     }
 
+    pub(super) fn replace_background(&mut self) {
+        self.ops.clear();
+        self.previous.clear();
+        self.key = None;
+    }
     pub fn discard(&mut self) {
         self.ops.clear();
     }

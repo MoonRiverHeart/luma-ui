@@ -1,6 +1,6 @@
-# Luma UI、Luma Video 与 Luma Moments 图标
+# Luma UI、Luma Video、Luma Moments 和 Luma Desktop 图标
 
-三枚图标用内置 imagegen 生成。启动图标、桌面窗口和系统资源使用同一套原图，按各平台尺寸导出。1024 像素版本位于 [Assets.xcassets](../mobile/ios/Example/Assets.xcassets)。
+前三枚图标用内置 imagegen 生成。启动图标、桌面窗口和系统资源使用同一套原图，按各平台尺寸导出。1024 像素版本位于 [Assets.xcassets](../mobile/ios/Example/Assets.xcassets)。
 
 ## 控件示例
 
@@ -13,3 +13,7 @@ Use case: logo-brand. One actual native launcher icon artwork for Luma's indepen
 ## 动效图鉴
 
 Use case: logo-brand. Create ONE beautiful raster launcher icon artwork for Luma Moments, a playful motion gallery. Square 1:1 edge-to-edge opaque warm golden apricot background. Front-facing orthographic Bauhaus kinetic paper cutout. Center a striking ascending fan of three thick short rounded paper paddles sharing a common circular pivot near lower left, sweeping from a horizontal dark peacock teal capsule to a diagonal burnt vermilion capsule to a nearly vertical warm ivory capsule, like three consecutive frames of a spring arm in motion. A single small dark teal circular rivet is inset at the shared pivot on the ivory paddle. The fan is elegantly centered, occupies the central 59 percent of canvas width ONLY, leaving comfortable gold margin for platform icon masks. Subtly tactile satin paper texture, fine short contact shadows, precise geometry, solid shapes, high contrast legible in miniature. No text, no frames, no borders, no mockup, no corner rounding, no icon tile outline. One full-bleed composition.
+
+## 自适应桌面
+
+[桌面图标](desktop.png) 采用山湖日出壁纸的方形裁切，叠加四窗标志。参见[壁纸制作记录](../demo/shell/assets/SOURCES.md)。

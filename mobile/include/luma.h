@@ -10,6 +10,7 @@ extern "C" {
 uint32_t luma_create(void);
 uint32_t luma_create_video(void);
 uint32_t luma_create_moments(void);
+uint32_t luma_create_desktop(const char *root);
 void luma_destroy(uint32_t view);
 void luma_suspend(uint32_t view);
 // The demo player outputs mono 32000 Hz PCM. Only audio_read and audio_failed
@@ -20,6 +21,8 @@ void luma_audio_read(uint32_t view, int16_t *dst, size_t count);
 // Take a validated public HTTPS media URL. Supply at least 4096 bytes.
 // Returns the length excluding the trailing NUL, or zero when idle.
 size_t luma_take_video(uint32_t view, char* dst, size_t capacity);
+size_t luma_take_desktop_intent(uint32_t view, char* dst, size_t capacity);
+void luma_desktop_commit(uint32_t view, const uint8_t *src, size_t length);
 // After taking the primary stream, optionally consume up to two alternatives.
 // Same buffer and length contract as luma_take_video. Zero ends the list.
 size_t luma_take_video_backup(uint32_t view, char* dst, size_t capacity);
@@ -37,6 +40,7 @@ int32_t luma_video_command(uint32_t view);
 int32_t luma_close_video(uint32_t view);
 // Consume a request to open the system image picker. On success, fill all
 // width*height*4 premultiplied RGBA bytes before any further call on the view.
+// 0 = no request, 1 = choose image, 2 = capture photo.
 int32_t luma_take_image_request(uint32_t view);
 // Writes a pending demo clipboard request as UTF-8 without a terminator.
 // Provide at least 4096 bytes. Zero means no request or text too long.

@@ -1,3 +1,4 @@
+mod glass;
 mod layers;
 pub use layers::CircularSprite;
 mod retained;
@@ -402,7 +403,8 @@ impl Painter<'_> {
         self.image_region(area, pixels, Rect::new(0., 0., 1., 1.));
     }
 
-    pub(crate) fn image_region(&mut self, area: Rect, pixels: &Pixmap, uv: Rect) {
+    /// Draw a normalized region of an image using bilinear filtering.
+    pub fn image_region(&mut self, area: Rect, pixels: &Pixmap, uv: Rect) {
         self.immediate();
         let s = self.scale;
         let (w, h) = ((area.w * s).round(), (area.h * s).round());
@@ -426,12 +428,28 @@ impl Painter<'_> {
         uv: Rect,
         opaque_patch: Option<Patch>,
     ) {
+        Self::resample_alpha(target, area, s, pixels, uv, opaque_patch, 256)
+    }
+    fn resample_alpha(
+        target: &mut Pixmap,
+        area: Rect,
+        s: f32,
+        pixels: &Pixmap,
+        uv: Rect,
+        opaque_patch: Option<Patch>,
+        alpha: u64,
+    ) {
         let (w, h) = ((area.w * s).round(), (area.h * s).round());
         let (x, y) = ((area.x * s).round() as i64, (area.y * s).round() as i64);
         let stride = target.width() as i64;
         // Cached viewports composite the original over opaque black, even
         // at fractional edges. Other callers blend over the current target.
         let put = |pixel: &mut [u8; 4], value: u64| {
+            let value = if alpha == 256 {
+                value
+            } else {
+                lerp(0, value, alpha)
+            };
             let mut rgba = ((value | (value >> 24)) as u32).to_le_bytes();
             if opaque_patch.is_some() {
                 rgba[3] = 255;
@@ -513,7 +531,12 @@ impl Painter<'_> {
 
     /// Fill a surface from an opaque image. Reuses the same gradient during resize.
     pub fn background(&mut self, pixels: &Pixmap) {
-        self.immediate();
+        // The background replaces every pixel. Avoid a full-surface clear
+        // and replay of drawing commands that would be overwritten.
+        self.clear = None;
+        if let Some(scene) = self.scene.take() {
+            scene.replace_background();
+        }
         if self.target.width() == pixels.width() && self.target.height() == pixels.height() {
             self.target.data_mut().copy_from_slice(pixels.data());
             return;

@@ -12,7 +12,7 @@ mkdir -p "$out"
 project="$PWD"
 scratch=$(mktemp -d)
 trap 'rm -r "$scratch"' EXIT
-for app in demo video moments; do
+for app in demo video moments desktop; do
 cd "$project"
 work="$scratch/$app"
 mkdir -p "$work/entry/oh_modules"

@@ -84,7 +84,16 @@ impl Ui<'_> {
         target: Rect,
         draw: impl FnOnce(&mut Painter, Rect, f32, f32),
     ) -> bool {
-        let r = self.widget_rect(target);
+        let at = self.widget_rect(target);
+        self.pressable_at(at, draw)
+    }
+
+    /// Animate pressure and hover inside a layout already moved by its parent.
+    pub fn pressable_at(
+        &mut self,
+        r: Rect,
+        draw: impl FnOnce(&mut Painter, Rect, f32, f32),
+    ) -> bool {
         let hit = self.button_hit(r);
         let (face, h, d) = self.button_face(r, &hit);
         draw(&mut self.paint, face, h, d);

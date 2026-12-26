@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod canvas;
-pub use canvas::CanvasInput;
+pub use canvas::{CanvasInput, DragBackdrop};
 mod color;
 pub mod color_picker;
 pub mod controls;
@@ -291,6 +291,7 @@ impl Context {
             content,
             area: content.inset(20.),
             horizontal: false,
+            fixed_layout: false,
             gap: 12.,
         };
         view(&mut ui);
@@ -315,9 +316,65 @@ pub struct Ui<'a> {
     content: Rect,
     area: Rect,
     horizontal: bool,
+    fixed_layout: bool,
 }
 
 impl Ui<'_> {
+    /// Draw children in their parent's coordinate system. Explicit gestures
+    /// and control feedback stay live, without an extra layout spring.
+    pub fn fixed_layout<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let old = std::mem::replace(&mut self.fixed_layout, true);
+        let result = draw(self);
+        self.fixed_layout = old;
+        result
+    }
+
+    /// Paint a transient, non-interactive view at its intended layout size.
+    /// Isolate hit IDs, focus, animations and timers from the live UI. Only
+    /// resources such as fonts and glyph caches are shared.
+    pub fn preview_layer(&mut self, target: &mut Pixmap, scale: f32, draw: impl FnOnce(&mut Ui)) {
+        assert!(scale.is_finite() && scale > 0.);
+        let bounds = Rect::new(
+            0.,
+            0.,
+            target.width() as f32 / scale,
+            target.height() as f32 / scale,
+        );
+        let mut motion = Motion::default();
+        motion.set_mode(MotionMode::Reduced);
+        motion.begin(bounds, self.frame_time());
+        target.data_mut().fill(0);
+        let p = &mut self.paint;
+        let mut style = *self.next_style;
+        let mut preview = Ui {
+            paint: Painter {
+                style: p.style,
+                offset: [0.; 2],
+                target,
+                scale,
+                fonts: p.fonts,
+                clear: None,
+                scene: None,
+                discs: p.discs,
+                corners: p.corners,
+                layouts: p.layouts,
+                resizing: false,
+                bounds,
+            },
+            theme: self.theme,
+            next_style: &mut style,
+            gap: self.gap,
+            input: &mut Input::default(),
+            motion: &mut motion,
+            content: bounds,
+            area: bounds,
+            horizontal: false,
+            fixed_layout: true,
+        };
+        draw(&mut preview);
+        preview.paint.finish(false);
+    }
+
     /// Transition between the built-in palettes and paint the matching background.
     pub fn dark_mode(&mut self, dark: bool) {
         let t = self.animate(u8::from(dark) as f32, Duration::from_millis(180));

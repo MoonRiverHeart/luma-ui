@@ -110,6 +110,16 @@ static napi_value delay(napi_env env, napi_callback_info info) {
     return number(env, arguments(env, info, 1, 1, &view, NULL) ? luma_delay(view) : -1);
 }
 
+static napi_value create_desktop(napi_env env, napi_callback_info info) {
+    size_t count = 1, len = 0;
+    napi_value arg;
+    char root[4096];
+    if (napi_get_cb_info(env, info, &count, &arg, NULL, NULL) != napi_ok || count != 1 ||
+        napi_get_value_string_utf8(env, arg, root, sizeof(root), &len) != napi_ok ||
+        len >= sizeof(root) - 1) return number(env, 0);
+    return number(env, luma_create_desktop(root));
+}
+
 static napi_value create_moments(napi_env env, napi_callback_info info) {
     return number(env, luma_create_moments());
 }
@@ -181,6 +191,30 @@ static napi_value take_video(napi_env env, napi_callback_info info) {
     uint32_t view;
     napi_value value;
     if (arguments(env, info, 1, 1, &view, NULL)) luma_take_video(view, url, sizeof(url));
+    return napi_create_string_utf8(env, url, NAPI_AUTO_LENGTH, &value) == napi_ok ? value : NULL;
+}
+
+static napi_value commit_text(napi_env env, napi_callback_info info) {
+    napi_value args[2];
+    size_t n = 2, len;
+    uint32_t id;
+    if (napi_get_cb_info(env, info, &n, args, NULL, NULL) != napi_ok || n != 2 ||
+        napi_get_value_uint32(env, args[0], &id) != napi_ok ||
+        napi_get_value_string_utf8(env, args[1], NULL, 0, &len) != napi_ok || len > 1048576)
+        return number(env, 0);
+    char *text = malloc(len + 1);
+    if (!text) return number(env, 0);
+    if (napi_get_value_string_utf8(env, args[1], text, len + 1, &len) == napi_ok)
+        luma_desktop_commit(id, (const uint8_t *)text, len);
+    free(text);
+    return number(env, 1);
+}
+
+static napi_value take_desktop_intent(napi_env env, napi_callback_info info) {
+    char url[4096] = {0};
+    uint32_t view;
+    napi_value value;
+    if (arguments(env, info, 1, 1, &view, NULL)) luma_take_desktop_intent(view, url, sizeof(url));
     return napi_create_string_utf8(env, url, NAPI_AUTO_LENGTH, &value) == napi_ok ? value : NULL;
 }
 
@@ -280,6 +314,7 @@ static napi_value init(napi_env env, napi_value exports) {
         {"suspend", 0, suspend_view, 0, 0, 0, napi_default, 0},
         {"safeInsets", 0, safe_insets, 0, 0, 0, napi_default, 0},
         {"createMoments", 0, create_moments, 0, 0, 0, napi_default, 0},
+        {"createDesktop", 0, create_desktop, 0, 0, 0, napi_default, 0},
         {"createVideo", 0, create_video, 0, 0, 0, napi_default, 0},
         {"videoFullscreen", 0, video_fullscreen, 0, 0, 0, napi_default, 0},
         {"videoVolume", 0, video_volume, 0, 0, 0, napi_default, 0},
@@ -290,6 +325,8 @@ static napi_value init(napi_env env, napi_value exports) {
         {"videoCommand", 0, video_command, 0, 0, 0, napi_default, 0},
         {"closeVideo", 0, close_video, 0, 0, 0, napi_default, 0},
         {"takeVideo", 0, take_video, 0, 0, 0, napi_default, 0},
+        {"takeDesktopIntent", 0, take_desktop_intent, 0, 0, 0, napi_default, 0},
+        {"commitText", 0, commit_text, 0, 0, 0, napi_default, 0},
         {"takeCopy", 0, take_copy, 0, 0, 0, napi_default, 0},
         {"takeImageRequest", 0, take_image_request, 0, 0, 0, napi_default, 0},
         {"loadImage", 0, load_image, 0, 0, 0, napi_default, 0},

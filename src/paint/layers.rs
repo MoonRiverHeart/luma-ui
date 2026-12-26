@@ -239,6 +239,27 @@ impl Painter<'_> {
         });
     }
 
+    /// Composite an isolated layer with fractional positioning and scaling.
+    /// Rounded destination edges only limit the rasterized pixels. Sampling
+    /// stays locked to the continuous transform of the entire layer.
+    pub fn animated_layer(&mut self, rect: Rect, image: &Pixmap, opacity: f32) {
+        let alpha = (opacity.clamp(0., 1.) * 256.).round() as u64;
+        if alpha == 0 || rect.w <= 0. || rect.h <= 0. {
+            return;
+        }
+        let s = self.scale;
+        let b = self.positioned(rect);
+        let [x, y, w, h] = [b.x, b.y, b.w, b.h].map(|a| a * s);
+        let uv = Rect::new(
+            (x.round() - x) / w,
+            (y.round() - y) / h,
+            w.round() / w,
+            h.round() / h,
+        );
+        self.immediate();
+        Self::resample_alpha(self.target, b, s, image, uv, None, alpha);
+    }
+
     /// Clip a scaled transparent image to a canvas. Fast sampling is intended
     /// for moving layers. Resting layers use bilinear filtering.
     pub fn sprite(&mut self, r: Rect, clip: Rect, image: &Pixmap, fast: bool) {

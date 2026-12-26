@@ -1,4 +1,6 @@
 import UIKit
+import AVKit
+import UniformTypeIdentifiers
 import AVFoundation
 import PhotosUI
 import LumaCore
@@ -6,9 +8,36 @@ import LumaCore
 /// The full view is painted. Controls respect the window's safe area.
 public final class LumaView: UIView {
     private let handle: UInt32
+    private let desktop: Bool
     public var onFullscreenChange: ((Bool) -> Void)?
     private var fullscreen = false
     private var wake: DispatchWorkItem?
+    private var interactionLink: CADisplayLink?
+    private var interactionUntil: CFTimeInterval = 0
+    private var framePending = false
+
+    @objc private func interactionFrame() {
+        if CACurrentMediaTime() >= interactionUntil {
+            interactionLink?.invalidate()
+            interactionLink = nil
+        }
+        if framePending {
+            framePending = false
+            setNeedsDisplay()
+        }
+    }
+
+    private func scheduleInteraction() {
+        interactionUntil = CACurrentMediaTime() + 0.35
+        if interactionLink == nil {
+            let link = CADisplayLink(target: self, selector: #selector(interactionFrame))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+            interactionLink = link
+        }
+        framePending = true
+    }
+
     public var onDarkModeChange: ((Bool) -> Void)?
     private var dark = false
     private var audio: AVAudioEngine?
@@ -136,7 +165,7 @@ public final class LumaView: UIView {
     }
 
     public enum Edition {
-        case demo, video, moments
+        case demo, video, moments, desktop
     }
 
     public convenience init(frame: CGRect, videoOnly: Bool) {
@@ -144,10 +173,14 @@ public final class LumaView: UIView {
     }
 
     public init(frame: CGRect, edition: Edition) {
+        desktop = edition == .desktop
         switch edition {
         case .demo: handle = luma_create()
         case .video: handle = luma_create_video()
         case .moments: handle = luma_create_moments()
+        case .desktop:
+            let path = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.path ?? ""
+            handle = path.withCString { luma_create_desktop($0) }
         }
         super.init(frame: frame)
         isMultipleTouchEnabled = true
@@ -172,6 +205,9 @@ public final class LumaView: UIView {
     }
 
     @objc private func suspendView() {
+        interactionLink?.invalidate()
+        interactionLink = nil
+        framePending = false
         if fullscreen { fullscreen = false; onFullscreenChange?(false) }
         removePlayer()
         wake?.cancel()
@@ -233,8 +269,14 @@ public final class LumaView: UIView {
         if copied > 0 {
             UIPasteboard.general.string = String(decoding: clipboard.prefix(copied), as: UTF8.self)
         }
-        if luma_take_image_request(handle) != 0 {
-            DispatchQueue.main.async { [weak self] in self?.chooseImage() }
+        let request = luma_take_image_request(handle)
+        let count = desktop ? luma_take_desktop_intent(handle, &clipboard, 4096) : 0
+        if count > 0 {
+            let target = String(decoding: clipboard.prefix(count), as: UTF8.self)
+            DispatchQueue.main.async { [weak self] in self?.openDesktopTarget(target) }
+        }
+        if request != 0 {
+            DispatchQueue.main.async { [weak self] in self?.chooseImage(camera: request == 2) }
         }
         syncAudio()
         if player != nil || fullscreen || luma_video_top(handle) > 0 {
@@ -242,6 +284,10 @@ public final class LumaView: UIView {
         }
         let delay = luma_delay(handle)
         guard delay >= 0 else { return }
+        if delay == 0 && interactionLink != nil {
+            framePending = true
+            return
+        }
         let task = DispatchWorkItem { [weak self] in self?.setNeedsDisplay() }
         wake = task
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(delay)), execute: task)
@@ -253,7 +299,13 @@ public final class LumaView: UIView {
             let x = Float(point.x * contentScaleFactor)
             let y = Float(point.y * contentScaleFactor)
             let finger = UInt32(truncatingIfNeeded: ObjectIdentifier(touch).hashValue)
-            if luma_touch(handle, phase, finger, x, y) != 0 { setNeedsDisplay() }
+            if luma_touch(handle, phase, finger, x, y) != 0 {
+                if desktop && phase == 1 && (window?.screen.maximumFramesPerSecond ?? 60) > 60 {
+                    scheduleInteraction()
+                } else {
+                    setNeedsDisplay()
+                }
+            }
         }
     }
 
@@ -263,10 +315,57 @@ public final class LumaView: UIView {
     public override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { send(t, phase: 3) }
 }
 
-extension LumaView: PHPickerViewControllerDelegate {
-    private func chooseImage() {
+extension LumaView: UIDocumentPickerDelegate {
+    private func openDesktopTarget(_ target: String) {
+        if target.hasPrefix("edit:") {
+            let dialog = UIAlertController(title: "编辑", message: nil, preferredStyle: .alert)
+            dialog.addTextField { $0.text = String(target.dropFirst(5)) }
+            dialog.addAction(UIAlertAction(title: "取消", style: .cancel))
+            dialog.addAction(UIAlertAction(title: "完成", style: .default) { [weak self, weak dialog] _ in
+                guard let self = self, let value = dialog?.textFields?.first?.text else { return }
+                let data = Array(value.utf8) + [UInt8(0)]
+                luma_desktop_commit(self.handle, data, data.count - 1)
+                self.setNeedsDisplay()
+            })
+            window?.rootViewController?.present(dialog, animated: true)
+        } else if target == "audio" || target == "video" {
+            let type: UTType = target == "audio" ? .audio : .movie
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [type], asCopy: true)
+            picker.delegate = self
+            window?.rootViewController?.present(picker, animated: true)
+
+        }
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let first = urls.first else { return }
+        let player = AVPlayerViewController()
+        player.player = AVPlayer(url: first)
+        window?.rootViewController?.present(player, animated: true) { player.player?.play() }
+    }
+}
+
+extension LumaView: PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true)
+    }
+
+    public func imagePickerController(_ picker: UIImagePickerController,
+                                      didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        picker.dismiss(animated: true)
+        if let image = info[.originalImage] as? UIImage { loadSample(image) }
+    }
+
+    private func chooseImage(camera: Bool) {
         guard var host = window?.rootViewController else { return }
         while let presented = host.presentedViewController { host = presented }
+        if camera && UIImagePickerController.isSourceTypeAvailable(.camera) {
+            let picker = UIImagePickerController()
+            picker.sourceType = .camera
+            picker.delegate = self
+            host.present(picker, animated: true)
+            return
+        }
         var config = PHPickerConfiguration()
         config.filter = .images
         config.selectionLimit = 1
@@ -287,7 +386,7 @@ extension LumaView: PHPickerViewControllerDelegate {
         let width = image.size.width * image.scale
         let height = image.size.height * image.scale
         guard width > 0, height > 0 else { return }
-        let scale = min(1, sqrt(8388608 / (width * height)), 16384 / max(width, height))
+        let scale = min(1, sqrt((desktop ? 2097152 : 8388608) / (width * height)), 16384 / max(width, height))
         let w = max(1, Int(width * scale)), h = max(1, Int(height * scale))
         guard let dst = luma_image_buffer(handle, UInt32(w), UInt32(h)),
               let space = CGColorSpace(name: CGColorSpace.sRGB),

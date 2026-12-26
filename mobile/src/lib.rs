@@ -18,6 +18,8 @@ mod preview;
 mod scene;
 #[path = "../../demo/shared.rs"]
 mod shared;
+#[path = "../../demo/shell/mod.rs"]
+mod shell;
 #[path = "../../examples/activity/stages.rs"]
 mod stages;
 #[path = "../../examples/atlas/stars.rs"]
@@ -68,6 +70,23 @@ pub extern "C" fn luma_create_video() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn luma_create_moments() -> u32 {
     create(Edition::Moments(Box::default()))
+}
+
+/// # Safety
+/// If non-null, root must be a readable null-terminated UTF-8 directory path.
+/// The host owns the string and may release it immediately after this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn luma_create_desktop(root: *const std::ffi::c_char) -> u32 {
+    let path = if root.is_null() {
+        None
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(root) }
+            .to_str()
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|s| std::path::PathBuf::from(s).join("LumaDesktop"))
+    };
+    create(Edition::Desktop(Box::new(shell::Desktop::new(path))))
 }
 
 fn create(edition: Edition) -> u32 {
@@ -237,6 +256,49 @@ pub unsafe extern "C" fn luma_take_copy(id: u32, dst: *mut u8, capacity: usize) 
 }
 
 /// # Safety
+/// The buffer must contain `length` readable bytes of UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn luma_desktop_commit(id: u32, src: *const u8, length: usize) {
+    if src.is_null() || length > 1024 * 1024 {
+        return;
+    }
+    if let Ok(text) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(src, length) }) {
+        with_view(id, |v| {
+            if let Edition::Desktop(desk) = &mut v.app.edition {
+                desk.finish_edit(text)
+            }
+        });
+    }
+}
+
+/// # Safety
+/// A non-null destination must be writable for capacity bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn luma_take_desktop_intent(
+    id: u32,
+    dst: *mut std::ffi::c_char,
+    capacity: usize,
+) -> usize {
+    if dst.is_null() || capacity < 4096 {
+        return 0;
+    }
+    let Some(Some(target)) = with_view(id, |view| match &mut view.app.edition {
+        Edition::Desktop(desk) => desk.take_intent(),
+        _ => None,
+    }) else {
+        return 0;
+    };
+    if target.len() >= capacity {
+        return 0;
+    }
+    unsafe {
+        ptr::copy_nonoverlapping(target.as_ptr(), dst.cast(), target.len());
+        dst.add(target.len()).write(0);
+    }
+    target.len()
+}
+
+/// # Safety
 /// A non-null destination must be writable for capacity bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn luma_take_video(
@@ -292,7 +354,11 @@ unsafe fn copy_video_url(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn luma_take_image_request(id: u32) -> i32 {
-    with_view(id, |v| i32::from(std::mem::take(&mut v.app.request_image))).unwrap_or(0)
+    with_view(id, |v| match &mut v.app.edition {
+        Edition::Desktop(shell) => shell.take_image_request(),
+        _ => i32::from(std::mem::take(&mut v.app.request_image)),
+    })
+    .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]

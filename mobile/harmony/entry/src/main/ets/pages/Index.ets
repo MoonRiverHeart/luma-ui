@@ -1,8 +1,9 @@
 import { media } from '@kit.MediaKit';
+import { camera } from '@kit.CameraKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
-import { common } from '@kit.AbilityKit';
-import { fileIo } from '@kit.CoreFileKit';
+import { common, abilityAccessCtrl } from '@kit.AbilityKit';
+import { fileIo, picker } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { window, FrameCallback } from '@kit.ArkUI';
 import luma from 'libluma.so';
@@ -142,6 +143,10 @@ struct Index {
   }
   private selected: SelectedImage | undefined = undefined;
   @State private dark: boolean = false;
+  @State private editing: boolean = false;
+  @State private draft: string = '';
+  @State private localMedia: string = '';
+  private desktop: boolean = false;
   private styled: boolean = false;
   private host: window.Window | undefined = undefined;
   private onAvoidArea = (): void => {
@@ -204,6 +209,8 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.closeCamera();
+    this.localMedia = '';
     this.stopMedia();
     this.visible = false;
     this.revision++;
@@ -322,7 +329,10 @@ struct Index {
           } else if (cmd >= 0) nativePlayer.seek(cmd);
         }
       }
-      if (luma.takeImageRequest(id)) this.chooseImage(id);
+      const request = luma.takeImageRequest(id);
+      const intent = this.desktop ? luma.takeDesktopIntent(id) : '';
+      if (intent) this.openTarget(intent);
+      if (request) this.chooseImage(id, request === 2);
       const wait = luma.delay(id);
       if (wait >= 0 && wait <= 16) this.dirty = true;
       else if (wait > 16) this.timer = setTimeout(() => this.requestFrame(), wait);
@@ -371,21 +381,108 @@ struct Index {
     if (this.events.length) this.requestFrame(false);
   }
 
-  private async chooseImage(id: number): Promise<void> {
+  private async openTarget(target: string): Promise<void> {
+    if (target.startsWith('edit:')) {
+      this.draft = target.substring(5);
+      this.editing = true;
+      return;
+    }
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (target === 'audio' || target === 'video') {
+        const choose = new picker.DocumentViewPicker(context);
+        const files = await choose.select({ maxSelectNumber: 1 });
+        if (files.length === 0) return;
+        this.localMedia = files[0];
+      }
+    } catch {
+      this.getUIContext().getPromptAction().showToast({ message: '无法选择媒体' });
+    }
+  }
+
+  @State private previewing: boolean = false;
+  private lens: XComponentController = new XComponentController();
+  private session?: camera.PhotoSession;
+  private input?: camera.CameraInput;
+  private preview?: camera.PreviewOutput;
+  private output?: camera.PhotoOutput;
+
+  private closeCamera(): void {
+    this.previewing = false;
+    this.session?.release().catch(() => {});
+    this.preview?.release().catch(() => {});
+    this.output?.release().catch(() => {});
+    this.input?.close().catch(() => {});
+    this.session = undefined;
+    this.preview = undefined;
+    this.output = undefined;
+    this.input = undefined;
+  }
+
+  private async openCamera(): Promise<void> {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const manager = camera.getCameraManager(ctx);
+      const device = manager.getSupportedCameras()[0];
+      const caps = manager.getSupportedOutputCapability(device, camera.SceneMode.NORMAL_PHOTO);
+      const input = manager.createCameraInput(device);
+      this.input = input;
+      await input.open();
+      if (this.input !== input) { await input.close(); return; }
+      const profile = caps.previewProfiles.find((p: camera.Profile) => p.size.width === 1280);
+      this.preview = manager.createPreviewOutput(profile ?? caps.previewProfiles[0], this.lens.getXComponentSurfaceId());
+      const jpeg = caps.photoProfiles.find((p: camera.Profile) => p.format === camera.CameraFormat.CAMERA_FORMAT_JPEG);
+      this.output = manager.createPhotoOutput(jpeg);
+      this.output.on('photoAvailable', async (err, photo: camera.Photo) => {
+        if (err || !photo) { this.closeCamera(); return; }
+        try {
+          const component = await photo.main.getComponent(image.ComponentType.JPEG);
+          await this.chooseImage(this.viewId, false, component.byteBuffer);
+        } finally {
+          await photo.release();
+          this.closeCamera();
+        }
+      });
+      const session = manager.createSession<camera.PhotoSession>(camera.SceneMode.NORMAL_PHOTO);
+      this.session = session;
+      session.beginConfig();
+      session.addInput(input);
+      session.addOutput(this.preview);
+      session.addOutput(this.output);
+      await session.commitConfig();
+      if (this.session === session) await session.start();
+    } catch {
+      this.closeCamera();
+      this.getUIContext().getPromptAction().showToast({ message: '镜头暂时不可用' });
+    }
+  }
+
+  private async chooseImage(id: number, capture: boolean, jpeg?: ArrayBuffer): Promise<void> {
     let file: fileIo.File | undefined;
     let source: image.ImageSource | undefined;
     let pixels: image.PixelMap | undefined;
     try {
-      const picker = new photoAccessHelper.PhotoViewPicker();
-      const options = new photoAccessHelper.PhotoSelectOptions();
-      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-      options.maxSelectNumber = 1;
-      const result = await picker.select(options);
-      if (!result.photoUris.length) return;
-      file = await fileIo.open(result.photoUris[0], fileIo.OpenMode.READ_ONLY);
-      source = image.createImageSource(file.fd);
+      if (capture) {
+        const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+        const grants = await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(ctx, ['ohos.permission.CAMERA']);
+        this.previewing = grants.authResults[0] === 0;
+        return;
+      }
+      if (jpeg) {
+        source = image.createImageSource(jpeg);
+      } else {
+        const picker = new photoAccessHelper.PhotoViewPicker();
+        const options = new photoAccessHelper.PhotoSelectOptions();
+        options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+        options.maxSelectNumber = 1;
+        const result = await picker.select(options);
+        if (!result.photoUris.length) return;
+        const uri = result.photoUris[0];
+        file = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+        source = image.createImageSource(file.fd);
+      }
       const size = (await source.getImageInfo()).size;
-      const scale = Math.min(1, Math.sqrt(8388608 / (size.width * size.height)),
+      const scale = Math.min(1, Math.sqrt((this.desktop ? 2097152 : 8388608) / (size.width * size.height)),
         16384 / Math.max(size.width, size.height));
       const width = Math.max(1, Math.floor(size.width * scale));
       const height = Math.max(1, Math.floor(size.height * scale));
@@ -425,6 +522,35 @@ struct Index {
       } else {
         Image($r('app.media.launcher')).syncLoad(true).width(80).height(80)
       }
+      if (this.previewing) {
+        Column({ space: 12 }) {
+          XComponent({ id: 'desktop-lens', type: XComponentType.SURFACE, controller: this.lens })
+            .width('100%').layoutWeight(1).onLoad(() => { this.openCamera(); })
+          Row({ space: 12 }) {
+            Button('取消').onClick(() => { this.closeCamera(); })
+            Button('拍照').onClick(() => { this.output?.capture().catch(() => { this.closeCamera(); }); })
+          }
+        }.padding(14).width('94%').height('78%').borderRadius(24).backgroundColor('#131928')
+      }
+      if (this.localMedia) {
+        Column({ space: 12 }) {
+          Video({ src: this.localMedia }).autoPlay(true).controls(true).width('100%').layoutWeight(1)
+          Button('关闭').onClick(() => { this.localMedia = ''; })
+        }.padding(14).width('96%').height('76%').borderRadius(24).backgroundColor('#131928')
+      }
+      if (this.editing) {
+        Column({ space: 12 }) {
+          TextArea({ text: this.draft }).height(128).onChange((value: string) => { this.draft = value; })
+          Row({ space: 12 }) {
+            Button('取消').onClick(() => { this.editing = false; })
+            Button('完成').onClick(() => {
+              luma.commitText(this.viewId, this.draft);
+              this.editing = false;
+              this.requestFrame();
+            })
+          }
+        }.padding(18).width('92%').borderRadius(22).backgroundColor('#eff4ff')
+      }
 
     }
     .backgroundColor(this.dark ? '#262624' : $r('app.color.launch'))
@@ -446,6 +572,6 @@ struct Index {
       this.insetsDirty = true;
       this.requestFrame();
     })
-    .onTouch((event: TouchEvent) => this.dispatch(event))
+    .onTouch((event: TouchEvent) => { if (!this.editing && !this.previewing && !this.localMedia) this.dispatch(event); })
   }
 }

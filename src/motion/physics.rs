@@ -63,6 +63,7 @@ impl Spring {
 enum LayoutKey {
     Automatic(u64),
     Explicit(u64),
+    Crop(u64),
 }
 struct Layout {
     axes: [Spring; 4],
@@ -79,7 +80,7 @@ impl Dynamics {
         // Explicit keys can identify common chrome across a page change.
         // Entries absent on the new page expire at the end of this frame.
         self.layout
-            .retain(|k, _| matches!(k, LayoutKey::Explicit(_)));
+            .retain(|k, _| matches!(k, LayoutKey::Explicit(_) | LayoutKey::Crop(_)));
         self.occurrences.clear();
     }
     pub fn end(&mut self) {
@@ -144,11 +145,22 @@ impl Ui<'_> {
         key.hash(&mut hash);
         self.layout_step(LayoutKey::Explicit(hash.finish()), target)
     }
+    /// Spring a normalized source rectangle independently of changes to the
+    /// destination window. Use with Painter::image_region. The tolerance is
+    /// in texture coordinates, not logical window pixels.
+    pub fn animate_crop(&mut self, key: impl Hash, target: Rect) -> Rect {
+        if self.motion.mode != MotionMode::Expressive {
+            return target;
+        }
+        let mut hash = DefaultHasher::new();
+        key.hash(&mut hash);
+        self.layout_step(LayoutKey::Crop(hash.finish()), target)
+    }
     // The call site separates conditionally inserted controls. Repeated calls
     // at a single site use row order unless the caller supplies a stable key.
     #[track_caller]
     pub(crate) fn widget_rect(&mut self, target: Rect) -> Rect {
-        if self.motion.mode != MotionMode::Expressive {
+        if self.fixed_layout || self.motion.mode != MotionMode::Expressive {
             return target;
         }
         let mut hash = DefaultHasher::new();
@@ -169,6 +181,7 @@ impl Ui<'_> {
         if !coords.iter().all(|v| v.is_finite()) {
             return target;
         }
+        let crop = matches!(key, LayoutKey::Crop(_));
         let item = self
             .motion
             .dynamics
@@ -181,13 +194,17 @@ impl Ui<'_> {
         item.seen = true;
         // A window already interpolates the parent coordinate system.
         // Animating every child again causes lag followed by a second settle.
-        if self.motion.window.is_some() {
+        if !crop && self.motion.window.is_some() {
             item.axes = coords.map(|v| Spring::new(v, now));
             return target;
         }
         let mut moving = false;
         for (axis, goal) in item.axes.iter_mut().zip(coords) {
-            moving |= axis.step(goal, now, 35., 0.035);
+            moving |= if crop {
+                axis.step(goal, now, 23., 0.000015)
+            } else {
+                axis.step(goal, now, 35., 0.035)
+            };
         }
         let [x, y, w, h] = item.axes.map(|a| a.value);
         if moving {
@@ -202,6 +219,34 @@ mod tests {
     use super::*;
     use crate::{Event, Pixmap, TouchPhase};
 
+    #[test]
+    fn crop_keeps_moving_across_a_native_resize_and_reversal() {
+        let mut ctx = Context::default();
+        ctx.set_motion_mode(MotionMode::Expressive);
+        let t = Instant::now();
+        let mut frame = |w: u32, goal: f32, ms: u64| {
+            let mut pixels = Pixmap::new(w, 90).unwrap();
+            let layout = ctx.motion.begin(
+                Rect::new(0., 0., w as f32, 90.),
+                t + Duration::from_millis(ms),
+            );
+            let mut span = 0.;
+            ctx.paint_frame(&mut pixels, 1., layout, None, |ui| {
+                span = ui.animate_crop("camera", Rect::new(0., 0., goal, 1.)).w;
+            });
+            span
+        };
+        assert_eq!(frame(240, 1., 0), 1.);
+        assert_eq!(frame(480, 0.5, 8), 1.);
+        let first = frame(480, 0.5, 16);
+        let second = frame(480, 0.5, 64);
+        assert!(first < 1. && first > second && second > 0.5);
+        assert_eq!(frame(240, 1., 64), second);
+        let reversed = frame(240, 1., 72);
+        assert!(reversed < second && reversed > 0.5);
+        assert!(frame(240, 1., 160) > reversed);
+        assert_eq!(frame(240, 1., 1250), 1.);
+    }
     #[test]
     fn spring_preserves_velocity_on_reversal_independent_of_frame_rate() {
         let t = Instant::now();

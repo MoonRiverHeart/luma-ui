@@ -244,3 +244,26 @@ fn incremental_frames_keep_hit_testing_and_remove_previous_content() {
             .all(|p| *p == frame.pixels().pixels()[0])
     );
 }
+
+#[test]
+fn opaque_background_replaces_retained_commands_and_invalidates_history() {
+    let mut ctx = Context::default();
+    let mut frame = luma_ui::RetainedFrame::new(96, 64).unwrap();
+    let mut img = Pixmap::new(96, 64).unwrap();
+    img.fill(tiny_skia::Color::from_rgba8(20, 80, 190, 255));
+    for wall in [false, true, false] {
+        frame.render(&mut ctx, 1., |ui| {
+            ui.clear(0x020304);
+            ui.paint.rounded(Rect::new(0., 0., 64., 64.), 0., 0xff0000);
+            if wall {
+                ui.paint.background(&img);
+            }
+        });
+        let px = frame.pixels().pixel(16, 16).unwrap();
+        assert_eq!(px.red(), if wall { 20 } else { 255 });
+        assert_eq!(
+            frame.pixels().pixel(90, 48).unwrap().blue(),
+            if wall { 190 } else { 4 }
+        );
+    }
+}
